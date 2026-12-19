@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up uv and Python 3.12
         uses: astral-sh/setup-uv@v5
@@ -58,7 +58,7 @@ jobs:
       TIMEZONE: Asia/Kolkata
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up uv and Python 3.12
         uses: astral-sh/setup-uv@v5
