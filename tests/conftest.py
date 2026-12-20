@@ -13,6 +13,7 @@ from pydantic import SecretStr
 def test_settings(tmp_path: Path) -> Settings:
     """Create isolated test settings backed by a temporary storage directory."""
     return Settings(
+        _env_file=None,
         app_env="test",
         database_url=SecretStr("postgresql+psycopg://upsc_app:test_pw@127.0.0.1:5432/upsc_test"),
         storage_dir=tmp_path / "storage",

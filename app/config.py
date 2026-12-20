@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
+        env_ignore_empty=True,
         extra="ignore",
         case_sensitive=False,
     )
@@ -53,6 +54,21 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_format: Literal["console", "json"] = "console"
 
+    # Ingestion
+    sources_config_path: Path = Path("./config/sources.yaml")
+    http_timeout_seconds: float = Field(default=20.0, gt=0.0, le=120.0)
+    http_max_response_bytes: int = Field(default=10_485_760, ge=1024)
+    ingest_request_delay_seconds: float = Field(default=1.5, ge=0.0, le=60.0)
+    ingest_default_lookback_days: int = Field(default=2, ge=1, le=60)
+    ingest_user_agent: str = "UPSCStudySystem/0.1 (+personal-study-pipeline)"
+
+    @field_validator("telegram_allowed_chat_id", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @field_validator("timezone")
     @classmethod
     def _validate_timezone(cls, value: str) -> str:
@@ -69,9 +85,9 @@ class Settings(BaseSettings):
             raise ValueError(f"Time must be in 24-hour HH:MM format, got {value!r}")
         return value
 
-    @field_validator("storage_dir")
+    @field_validator("storage_dir", "sources_config_path")
     @classmethod
-    def _resolve_storage_dir(cls, value: Path) -> Path:
+    def _resolve_path(cls, value: Path) -> Path:
         return value.expanduser().resolve()
 
     @property

@@ -1,0 +1,21 @@
+sources:
+  insights_ias:
+    slug: insights_ias
+    name: Insights IAS
+    adapter_name: insights_ias
+    is_active: true
+    base_url: https://www.insightsonindia.com
+    listing_url: https://www.insightsonindia.com/current-affairs-upsc/
+    sitemap_url: https://www.insightsonindia.com/post-sitemap.xml
+    allowed_hosts:
+      - www.insightsonindia.com
+      - insightsonindia.com
+    include_url_patterns:
+      - /upsc-current-affairs-
+    exclude_url_patterns:
+      - magazine
+      - quiz
+      - editorial
+      - synopsis
+      - secure
+    request_delay_seconds: 1.5

@@ -28,6 +28,39 @@ class SourceRepository(BaseRepository[Source]):
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
+    async def upsert_from_config(
+        self,
+        *,
+        slug: str,
+        name: str,
+        base_url: str,
+        adapter_name: str,
+        is_active: bool,
+        config_json: dict[str, object],
+    ) -> Source:
+        """Insert or update a source record from `config/sources.yaml`."""
+        existing = await self.get_by_slug(slug)
+        if existing is None:
+            source = Source(
+                slug=slug,
+                name=name,
+                base_url=base_url,
+                adapter_name=adapter_name,
+                is_active=is_active,
+                config_json=config_json,
+            )
+            self.add(source)
+            await self.flush()
+            return source
+
+        existing.name = name
+        existing.base_url = base_url
+        existing.adapter_name = adapter_name
+        existing.is_active = is_active
+        existing.config_json = config_json
+        await self.flush()
+        return existing
+
 
 class ProcessingJobRepository(BaseRepository[ProcessingJob]):
     """Persistence operations for stage-level pipeline execution records."""
