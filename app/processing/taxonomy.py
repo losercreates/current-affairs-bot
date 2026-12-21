@@ -1,4 +1,4 @@
-"""UPSC syllabus taxonomy loader and deterministic candidate pre-matcher."""
+"""Current-affairs category taxonomy loader and deterministic candidate pre-matcher."""
 
 from __future__ import annotations
 
@@ -8,56 +8,56 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, Field
 
-from app.database.models.content import GSPaper
+from app.database.models.content import TopicCategory
 
 
-class SyllabusTopic(BaseModel):
-    """Single canonical syllabus node from `config/syllabus.yaml`."""
+class CategoryTopic(BaseModel):
+    """Single canonical topic node from `config/categories.yaml`."""
 
     code: str
-    gs_paper: GSPaper
+    category: TopicCategory
     title: str
     description: str
     keywords: list[str] = Field(default_factory=list)
 
 
-class SyllabusFileConfig(BaseModel):
-    """Root structure of `config/syllabus.yaml`."""
+class CategoriesFileConfig(BaseModel):
+    """Root structure of `config/categories.yaml`."""
 
-    syllabus: list[SyllabusTopic] = Field(min_length=1)
+    categories: list[CategoryTopic] = Field(min_length=1)
 
 
-class SyllabusRegistry:
-    """In-memory index over the UPSC CSE syllabus taxonomy."""
+class TopicTaxonomyRegistry:
+    """In-memory index over the current-affairs category taxonomy."""
 
-    def __init__(self, topics: list[SyllabusTopic]) -> None:
+    def __init__(self, topics: list[CategoryTopic]) -> None:
         self._topics = topics
         self._by_code = {t.code: t for t in topics}
 
     @classmethod
-    def from_yaml(cls, path: Path) -> SyllabusRegistry:
-        """Load and validate syllabus definitions from YAML."""
+    def from_yaml(cls, path: Path) -> TopicTaxonomyRegistry:
+        """Load and validate category definitions from YAML."""
         raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-        parsed = SyllabusFileConfig.model_validate(raw)
-        return cls(parsed.syllabus)
+        parsed = CategoriesFileConfig.model_validate(raw)
+        return cls(parsed.categories)
 
     @property
-    def topics(self) -> list[SyllabusTopic]:
-        """Return all syllabus topics in definition order."""
+    def topics(self) -> list[CategoryTopic]:
+        """Return all taxonomy topics in definition order."""
         return list(self._topics)
 
     def has_code(self, code: str) -> bool:
         """Return True if `code` is defined in the taxonomy."""
         return code in self._by_code
 
-    def get_topic(self, code: str) -> SyllabusTopic:
-        """Return a SyllabusTopic by code or raise KeyError."""
+    def get_topic(self, code: str) -> CategoryTopic:
+        """Return a CategoryTopic by code or raise KeyError."""
         return self._by_code[code]
 
     def render_prompt_taxonomy(self) -> str:
         """Format taxonomy cleanly for inclusion in LLM prompts."""
         lines = [
-            f"- code={t.code} | paper={t.gs_paper.value} | {t.title} — {t.description}"
+            f"- code={t.code} | category={t.category.value} | {t.title} — {t.description}"
             for t in self._topics
         ]
         return "\n".join(lines)
@@ -69,13 +69,13 @@ class SyllabusRegistry:
         subject_hint: str | None = None,
         content: str = "",
         top_k: int = 5,
-    ) -> list[tuple[SyllabusTopic, int]]:
-        """Score syllabus nodes deterministically using title, subject_hint, and content."""
+    ) -> list[tuple[CategoryTopic, int]]:
+        """Score category nodes deterministically using title, subject_hint, and content."""
         norm_title = title.lower()
         norm_subject = (subject_hint or "").lower()
         norm_body = content[:2500].lower()
 
-        scored: list[tuple[int, SyllabusTopic]] = []
+        scored: list[tuple[int, CategoryTopic]] = []
         for topic in self._topics:
             score = 0
             for kw in topic.keywords:

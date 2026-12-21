@@ -15,7 +15,8 @@ def test_settings(tmp_path: Path) -> Settings:
     return Settings(
         _env_file=None,
         app_env="test",
-        database_url=SecretStr("postgresql+psycopg://upsc_app:test_pw@127.0.0.1:5432/upsc_test"),
+        app_name="current-affairs-brief",
+        database_url=SecretStr("postgresql+psycopg://ca_app:test_pw@127.0.0.1:5432/ca_test"),
         storage_dir=tmp_path / "storage",
         log_level="WARNING",
         log_format="json",

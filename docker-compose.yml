@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: upsc_postgres
+    container_name: ca_postgres
     restart: unless-stopped
     env_file:
       - .env
@@ -9,20 +9,20 @@ services:
       POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?POSTGRES_ADMIN_PASSWORD must be set in .env}
       POSTGRES_DB: postgres
-      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-upsc_app}
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-ca_app}
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set in .env}
-      APP_DB_NAME: ${POSTGRES_DB:-upsc_current_affairs}
+      APP_DB_NAME: ${POSTGRES_DB:-current_affairs_brief}
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
-      - upsc_pgdata:/var/lib/postgresql/data
+      - ca_pgdata:/var/lib/postgresql/data
       - ./scripts/init_db.sh:/docker-entrypoint-initdb.d/01-init-app-role.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-postgres} -d ${POSTGRES_DB:-upsc_current_affairs}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-postgres} -d ${POSTGRES_DB:-current_affairs_brief}"]
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 10s
 
 volumes:
-  upsc_pgdata:
+  ca_pgdata:

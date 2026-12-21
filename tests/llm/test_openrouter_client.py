@@ -90,7 +90,7 @@ async def test_openrouter_fallback_json_object_and_usage_tracking() -> None:
 
     result = await client.generate_structured(
         task_type="classification",
-        prompt_version="classification_v1",
+        prompt_version="classification_v2",
         system_prompt="sys",
         user_prompt="usr",
         response_model=_SampleSchema,
@@ -128,7 +128,7 @@ async def test_openrouter_raises_when_all_candidates_fail() -> None:
     with pytest.raises(LLMCallFailedError, match="All OpenRouter candidates failed"):
         await client.generate_structured(
             task_type="classification",
-            prompt_version="classification_v1",
+            prompt_version="classification_v2",
             system_prompt="sys",
             user_prompt="usr",
             response_model=_SampleSchema,

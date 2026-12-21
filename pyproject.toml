@@ -1,7 +1,7 @@
 [project]
-name = "upsc-current-affairs"
+name = "current-affairs-brief"
 version = "0.1.0"
-description = "Personal UPSC Daily Current Affairs Intelligence & Study System"
+description = "Personal Daily Current Affairs & Background Intelligence System"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

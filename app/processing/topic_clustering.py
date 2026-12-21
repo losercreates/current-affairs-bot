@@ -58,17 +58,17 @@ def build_clustering_hints(
     *,
     min_score: float = 0.35,
 ) -> list[ClusterHint]:
-    """Identify candidate overlapping articles based on entities, syllabus codes, and titles."""
+    """Identify candidate overlapping articles based on entities, topic codes, and titles."""
     hints: list[ClusterHint] = []
     for i in range(len(articles)):
         left = articles[i]
-        left_codes = set(left.classification.syllabus_codes)
+        left_codes = set(left.classification.topic_codes)
         left_entities = {e.lower().strip() for e in left.classification.key_entities if e.strip()}
         left_tokens = _tokenize(left.title)
 
         for j in range(i + 1, len(articles)):
             right = articles[j]
-            right_codes = set(right.classification.syllabus_codes)
+            right_codes = set(right.classification.topic_codes)
             right_entities = {
                 e.lower().strip() for e in right.classification.key_entities if e.strip()
             }

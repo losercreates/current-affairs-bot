@@ -25,7 +25,7 @@ from app.llm.model_router import ModelRouter
 from app.logging import configure_logging, get_logger
 from app.processing.classification import ArticleClassifier
 from app.processing.consolidation import TopicConsolidator, TopicPipeline
-from app.processing.syllabus_mapping import SyllabusRegistry
+from app.processing.taxonomy import TopicTaxonomyRegistry
 
 
 async def _check_db() -> int:
@@ -132,7 +132,7 @@ async def _run_classify(*, target_date: date, force: bool, dry_run: bool) -> int
     settings = get_settings()
     configure_logging(log_level=settings.log_level, log_format=settings.log_format)
     router = ModelRouter.from_settings(settings)
-    syllabus = SyllabusRegistry.from_yaml(settings.syllabus_config_path)
+    taxonomy = TopicTaxonomyRegistry.from_yaml(settings.taxonomy_config_path)
 
     engine = create_engine_from_settings(settings)
     session_factory = create_session_factory(engine)
@@ -144,8 +144,8 @@ async def _run_classify(*, target_date: date, force: bool, dry_run: bool) -> int
                 router=router,
                 usage_recorder=usage_repo.record_usage,
             )
-            classifier = ArticleClassifier(llm_client=llm_client, syllabus=syllabus)
-            consolidator = TopicConsolidator(llm_client=llm_client, syllabus=syllabus)
+            classifier = ArticleClassifier(llm_client=llm_client, taxonomy=taxonomy)
+            consolidator = TopicConsolidator(llm_client=llm_client, taxonomy=taxonomy)
             pipeline = TopicPipeline(
                 session=session,
                 classifier=classifier,
@@ -169,8 +169,8 @@ async def _list_topics(target_date: date) -> int:
             topics = await repo.list_by_date(target_date)
             print(f"Consolidated topics for {target_date.isoformat()}: {len(topics)}")
             for topic in topics:
-                tags = ", ".join(topic.syllabus_tags)
-                print(f"\n[{topic.display_order}] {topic.gs_paper} | {topic.title} ({tags})")
+                tags = ", ".join(topic.topic_tags)
+                print(f"\n[{topic.display_order}] {topic.category} | {topic.title} ({tags})")
                 if topic.summary:
                     print(f"    Summary: {topic.summary}")
                 for link in topic.article_links:
@@ -210,7 +210,7 @@ async def _llm_usage(target_date: date | None) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.cli",
-        description="UPSC Current Affairs foundation & ingestion CLI",
+        description="Current Affairs Brief foundation, ingestion & classification CLI",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("check-db", help="Verify PostgreSQL connectivity")
@@ -240,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     classify_parser = subparsers.add_parser(
-        "classify", help="Classify articles and consolidate UPSC topics for an IST date"
+        "classify", help="Classify articles and consolidate topics for an IST date"
     )
     classify_parser.add_argument(
         "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
@@ -253,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     topics_parser = subparsers.add_parser(
-        "list-topics", help="Display consolidated UPSC topics for an IST date"
+        "list-topics", help="Display consolidated current-affairs topics for an IST date"
     )
     topics_parser.add_argument(
         "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"

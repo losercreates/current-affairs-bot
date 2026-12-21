@@ -1,0 +1,121 @@
+categories:
+  # India & Governance
+  - code: GOV_CONSTITUTION_COURTS
+    category: INDIA_GOVERNANCE
+    title: Constitution, Courts & Legal Frameworks
+    description: Constitutional provisions, landmark court rulings, rights, federalism, elections, and major legal reforms.
+    keywords: [constitution, article, fundamental right, federalism, amendment, supreme court, high court, judiciary, judicial review, delimitation, election]
+
+  - code: GOV_PARLIAMENT_POLICY
+    category: INDIA_GOVERNANCE
+    title: Parliament, Public Policy & Institutions
+    description: Legislation, parliamentary committees, executive accountability, regulatory bodies, and administrative reforms.
+    keywords: [parliament, lok sabha, rajya sabha, bill, act, ordinance, public accounts committee, pac, speaker, governor, president, cabinet, legislature]
+
+  - code: GOV_TRANSPARENCY_ETHICS
+    category: INDIA_GOVERNANCE
+    title: Transparency, RTI & Public Accountability
+    description: Right to Information, e-governance, anti-corruption, statutory oversight, ethics in public life, and citizen services.
+    keywords: [governance, rti, right to information, transparency, accountability, e-governance, regulatory, statutory body, lokpal, tribunal, civil service, ethics, integrity, probity]
+
+  # Economy & Markets
+  - code: ECON_MACRO_BANKING
+    category: ECONOMY_MARKETS
+    title: Macroeconomics, Banking & Markets
+    description: GDP, inflation, central banking (RBI), fiscal policy, budgets, taxation, insolvency (IBC), and capital markets.
+    keywords: [economy, gdp, inflation, rbi, monetary, fiscal, budget, tax, banking, insolvency, ibc, sebi, stock, capital market, services index, gmp]
+
+  - code: ECON_INFRA_INDUSTRY
+    category: ECONOMY_MARKETS
+    title: Infrastructure, Manufacturing & Logistics
+    description: Roads, highways, ports, railways, investment models, MSMEs, industrial policy, and structural resilience.
+    keywords: [infrastructure, highway, shm, port, railway, energy, power, logistics, msme, manufacturing, export, tariff, investment, ppp, structural health]
+
+  - code: ECON_AGRICULTURE_RURAL
+    category: ECONOMY_MARKETS
+    title: Agriculture, Food Systems & Rural Economy
+    description: Farming, fertilizers, irrigation, MSP, food security, livestock, dairy, fisheries, and rural livelihoods.
+    keywords: [agriculture, crop, farmer, livestock, dairy, fertilizer, nitrogen, irrigation, msp, pds, onorc, food processing, fisheries, animal husbandry]
+
+  # World & Geopolitics
+  - code: WORLD_BILATERAL_TRADE
+    category: WORLD_GEOPOLITICS
+    title: Bilateral Relations, Trade Deals & Diaspora
+    description: Bilateral diplomacy, free trade agreements, strategic partnerships, regional blocs, remittances, and neighborhood ties.
+    keywords: [international relations, bilateral, india-eu, fta, free trade, diplomacy, embassy, diaspora, remittances, asean, quad, bimstec, saarc, neighborhood]
+
+  - code: WORLD_GLOBAL_INSTITUTIONS
+    category: WORLD_GEOPOLITICS
+    title: Global Organizations & Treaties
+    description: UN, WTO, IMF, World Bank, WHO, G20, BRICS, multilateral accords, and global governance.
+    keywords: [united nations, un, wto, imf, world bank, who, g20, brics, multilateral, treaty, summit, icj, international court]
+
+  - code: WORLD_CONFLICTS_MAPPING
+    category: WORLD_GEOPOLITICS
+    title: Geopolitical Flashpoints & Strategic Geography
+    description: Regional conflicts, borders, straits, maritime chokepoints, islands, and places in global news.
+    keywords: [mapping, border, strait, sea, island, corridor, gaza, philippines, red sea, arctic, littoral, peninsula, archipelago, geopolitical, conflict]
+
+  # Science & Technology
+  - code: TECH_AI_QUANTUM_DIGITAL
+    category: SCIENCE_TECH
+    title: AI, Quantum Computing & Emerging Tech
+    description: Artificial intelligence, digital twins, quantum risk, semiconductors, space exploration, and patents/IPR.
+    keywords: [science, technology, quantum, qraf, digital twin, ai, artificial intelligence, space, isro, semiconductor, patent]
+
+  - code: TECH_BIOTECH_HEALTH
+    category: SCIENCE_TECH
+    title: Biotechnology & Medical Innovation
+    description: Vaccines, diagnostics, multi-cancer detection, genomics, pharmaceuticals, and biomedical research.
+    keywords: [biotech, cancer, vaccine, genome, diagnostic, clinical, pharma, medical technology]
+
+  - code: TECH_CYBER_DEFENCE
+    category: SCIENCE_TECH
+    title: Cybersecurity, Defence & National Security
+    description: Cyber resilience, critical infrastructure security, defence exercises, border tech, and internal security.
+    keywords: [security, cyber, cyberex, defence, defense, border, terrorism, extremism, money laundering, pmla, narcotics, maritime security]
+
+  # Environment & Energy
+  - code: ENV_CLIMATE_FINANCE
+    category: ENVIRONMENT_ENERGY
+    title: Climate Change, Policy & Green Finance
+    description: Climate finance taxonomies, carbon markets, emissions, global climate summits, and clean-energy transitions.
+    keywords: [environment, climate, climate finance, taxonomy, carbon, emission, cop, biofuel, renewable, gobardhan, green energy]
+
+  - code: ENV_ECOLOGY_DISASTERS
+    category: ENVIRONMENT_ENERGY
+    title: Biodiversity, Rivers, Pollution & Disasters
+    description: Wildlife conservation, river rejuvenation, pollution control, waste management, and disaster preparedness.
+    keywords: [biodiversity, wildlife, pollution, ganga, nmcg, forest, wetland, disaster, ndma, flood, drought, landslide, early warning, resilience]
+
+  # Society & Culture
+  - code: SOC_HEALTH_WELFARE
+    category: SOCIETY_CULTURE
+    title: Public Health, Education & Social Welfare
+    description: Healthcare programs, disease control, education, nutrition, social safety nets, and vulnerable communities.
+    keywords: [social justice, welfare, health, hiv, aids, education, nutrition, drug abuse, poverty, vulnerable, disability, scheme, yojana, insurance]
+
+  - code: SOC_DEMOGRAPHICS_MIGRATION
+    category: SOCIETY_CULTURE
+    title: Demographics, Migration & Urban Life
+    description: Population trends, internal and international migration, urbanization, gender equity, and social change.
+    keywords: [society, women, demographic, population, migration, migrant, urbanization, city, slum, caste, social empowerment, elderly, youth]
+
+  - code: SOC_HISTORY_CULTURE
+    category: SOCIETY_CULTURE
+    title: History, Heritage & Culture
+    description: Cultural traditions, heritage sites, art, literature, historical context, and indigenous communities.
+    keywords: [heritage, culture, architecture, temple, literature, dance, music, painting, unesco, museum, sculpture, monument, tribe, tribal, history, colonial]
+
+  # General
+  - code: GEN_GEOGRAPHY_EARTH
+    category: GENERAL
+    title: Earth Systems & Physical Geography
+    description: Weather patterns, monsoon, El Nino/La Nina, river basins, earthquakes, and natural resource geography.
+    keywords: [geography, monsoon, el nino, la nina, earthquake, volcano, cyclone, river, interlinking, basin, ocean, glacier, mineral, plateau]
+
+  - code: GEN_MISC_NOTABLE
+    category: GENERAL
+    title: Notable Events & Miscellaneous
+    description: Global observances, awards, rankings, indices, sports, and broad topics outside specific domains.
+    keywords: [observance, award, prize, sports, day, miscellaneous, index, ranking]

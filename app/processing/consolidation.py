@@ -9,7 +9,7 @@ from decimal import Decimal
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.models.content import GSPaper
+from app.database.models.content import TopicCategory
 from app.database.models.operations import JobStage, JobStatus
 from app.database.repositories.ingestion_repo import ArticleRepository
 from app.database.repositories.processing_repo import (
@@ -24,18 +24,19 @@ from app.llm.schemas.classification import TopicConsolidationOutput
 from app.llm.validators import validate_consolidation_coverage
 from app.logging import get_logger
 from app.processing.classification import ArticleClassifier, ClassifiedArticle
-from app.processing.syllabus_mapping import SyllabusRegistry
+from app.processing.taxonomy import TopicTaxonomyRegistry
 from app.processing.topic_clustering import build_clustering_hints
 
 logger = get_logger(__name__)
 
-_GS_ORDER = {
-    GSPaper.GS_I.value: 1,
-    GSPaper.GS_II.value: 2,
-    GSPaper.GS_III.value: 3,
-    GSPaper.GS_IV.value: 4,
-    GSPaper.ESSAY.value: 5,
-    GSPaper.OTHER.value: 6,
+_CATEGORY_ORDER = {
+    TopicCategory.WORLD_GEOPOLITICS.value: 1,
+    TopicCategory.INDIA_GOVERNANCE.value: 2,
+    TopicCategory.ECONOMY_MARKETS.value: 3,
+    TopicCategory.SCIENCE_TECH.value: 4,
+    TopicCategory.ENVIRONMENT_ENERGY.value: 5,
+    TopicCategory.SOCIETY_CULTURE.value: 6,
+    TopicCategory.GENERAL.value: 7,
 }
 
 
@@ -52,19 +53,19 @@ class ClassificationRunResult(BaseModel):
 
 
 class TopicConsolidator:
-    """Consolidates classified articles into ordered UPSC study topics."""
+    """Consolidates classified articles into ordered current-affairs topics."""
 
     def __init__(
         self,
         *,
         llm_client: OpenRouterClient,
-        syllabus: SyllabusRegistry,
-        prompt_name: str = "consolidation_v1",
+        taxonomy: TopicTaxonomyRegistry,
+        prompt_name: str = "consolidation_v2",
     ) -> None:
         self._llm = llm_client
-        self._syllabus = syllabus
+        self._taxonomy = taxonomy
         self._prompt = load_prompt(prompt_name)
-        self._taxonomy_text = syllabus.render_prompt_taxonomy()
+        self._taxonomy_text = taxonomy.render_prompt_taxonomy()
 
     @property
     def prompt_version(self) -> str:
@@ -92,8 +93,8 @@ class TopicConsolidator:
             {
                 "article_id": item.article_id,
                 "title": item.title,
-                "primary_gs_paper": item.classification.primary_gs_paper.value,
-                "syllabus_codes": item.classification.syllabus_codes,
+                "primary_category": item.classification.primary_category.value,
+                "topic_codes": item.classification.topic_codes,
                 "key_entities": item.classification.key_entities,
                 "summary": item.classification.summary,
             }
@@ -102,7 +103,7 @@ class TopicConsolidator:
 
         user_prompt = self._prompt.render_user(
             target_date=target_date.isoformat(),
-            syllabus_taxonomy=self._taxonomy_text,
+            category_taxonomy=self._taxonomy_text,
             clustering_hints=hints_text,
             classified_articles=json.dumps(compact_articles, ensure_ascii=False, indent=2),
         )
@@ -120,18 +121,18 @@ class TopicConsolidator:
         validated = validate_consolidation_coverage(
             result.output,
             expected_article_ids=expected_ids,
-            syllabus=self._syllabus,
+            taxonomy=self._taxonomy,
         )
 
         ordered_topics = sorted(
             validated.topics,
-            key=lambda t: (_GS_ORDER.get(t.gs_paper.value, 99), t.slug),
+            key=lambda t: (_CATEGORY_ORDER.get(t.category.value, 99), t.slug),
         )
         return TopicConsolidationOutput(topics=ordered_topics)
 
 
 class TopicPipeline:
-    """Orchestrates classification, syllabus mapping, consolidation, and DB persistence."""
+    """Orchestrates classification, topic mapping, consolidation, and DB persistence."""
 
     def __init__(
         self,
@@ -274,8 +275,8 @@ class TopicPipeline:
                     target_date=target_date,
                     slug=draft.slug,
                     title=draft.title,
-                    gs_paper=draft.gs_paper.value,
-                    syllabus_tags=draft.syllabus_codes,
+                    category=draft.category.value,
+                    topic_tags=draft.topic_codes,
                     summary=draft.summary,
                     consolidation_status="consolidated",
                     display_order=idx,

@@ -28,7 +28,7 @@ class Settings(BaseSettings):
 
     # Application
     app_env: Literal["development", "test", "production"] = "development"
-    app_name: str = "upsc-current-affairs"
+    app_name: str = "current-affairs-brief"
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8000, ge=1, le=65535)
     api_auth_token: SecretStr | None = None
@@ -60,16 +60,16 @@ class Settings(BaseSettings):
     http_max_response_bytes: int = Field(default=10_485_760, ge=1024)
     ingest_request_delay_seconds: float = Field(default=1.5, ge=0.0, le=60.0)
     ingest_default_lookback_days: int = Field(default=2, ge=1, le=60)
-    ingest_user_agent: str = "UPSCStudySystem/0.1 (+personal-study-pipeline)"
+    ingest_user_agent: str = "CurrentAffairsBrief/0.1 (+personal-digest)"
 
     # LLM / OpenRouter & Processing
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_timeout_seconds: float = Field(default=45.0, gt=0.0, le=300.0)
     openrouter_max_retries: int = Field(default=3, ge=1, le=6)
     openrouter_site_url: str = "http://127.0.0.1"
-    openrouter_app_title: str = "upsc-current-affairs"
+    openrouter_app_title: str = "current-affairs-brief"
     models_config_path: Path = Path("./config/models.yaml")
-    syllabus_config_path: Path = Path("./config/syllabus.yaml")
+    taxonomy_config_path: Path = Path("./config/categories.yaml")
     llm_classification_model: str | None = None
     llm_consolidation_model: str | None = None
 
@@ -100,7 +100,7 @@ class Settings(BaseSettings):
         "storage_dir",
         "sources_config_path",
         "models_config_path",
-        "syllabus_config_path",
+        "taxonomy_config_path",
     )
     @classmethod
     def _resolve_path(cls, value: Path) -> Path:

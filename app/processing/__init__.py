@@ -1,1 +1,1 @@
-"""Processing pipeline for classification, syllabus mapping, and consolidation."""
+"""Processing pipeline for classification, topic mapping, and consolidation."""

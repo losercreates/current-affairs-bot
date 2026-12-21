@@ -10,7 +10,7 @@ tasks:
     max_tokens: 1500
     use_structured_outputs: true
 
-  syllabus_mapping:
+  topic_mapping:
     primary_model: openai/gpt-4o-mini
     fallback_models:
       - google/gemini-3.1-flash-lite

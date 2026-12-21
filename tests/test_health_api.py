@@ -22,7 +22,7 @@ async def test_liveness_and_security_headers(test_settings: Settings) -> None:
     assert response.status_code == 200
     assert response.json() == {
         "status": "ok",
-        "service": "upsc-current-affairs",
+        "service": "current-affairs-brief",
         "timezone": "Asia/Kolkata",
     }
     assert response.headers["x-content-type-options"] == "nosniff"

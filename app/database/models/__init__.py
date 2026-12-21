@@ -1,6 +1,6 @@
 """Export all ORM models so Alembic autogenerate discovers every table."""
 
-from app.database.models.content import ArticleTopic, DailyDigest, GSPaper, StudyNote, Topic
+from app.database.models.content import ArticleTopic, DailyDigest, StudyNote, Topic, TopicCategory
 from app.database.models.ingestion import Article, ExtractionStatus, Source
 from app.database.models.operations import (
     Delivery,
@@ -18,7 +18,6 @@ __all__ = [
     "DailyDigest",
     "Delivery",
     "ExtractionStatus",
-    "GSPaper",
     "JobStage",
     "JobStatus",
     "LLMUsageLog",
@@ -31,4 +30,5 @@ __all__ = [
     "StudyNote",
     "TelegramUser",
     "Topic",
+    "TopicCategory",
 ]

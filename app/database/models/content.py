@@ -30,15 +30,16 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base, TimestampMixin
 
 
-class GSPaper(StrEnum):
-    """UPSC syllabus paper buckets."""
+class TopicCategory(StrEnum):
+    """Current-affairs and background knowledge category buckets."""
 
-    GS_I = "GS_I"
-    GS_II = "GS_II"
-    GS_III = "GS_III"
-    GS_IV = "GS_IV"
-    ESSAY = "ESSAY"
-    OTHER = "OTHER"
+    INDIA_GOVERNANCE = "INDIA_GOVERNANCE"
+    ECONOMY_MARKETS = "ECONOMY_MARKETS"
+    WORLD_GEOPOLITICS = "WORLD_GEOPOLITICS"
+    SCIENCE_TECH = "SCIENCE_TECH"
+    ENVIRONMENT_ENERGY = "ENVIRONMENT_ENERGY"
+    SOCIETY_CULTURE = "SOCIETY_CULTURE"
+    GENERAL = "GENERAL"
 
 
 class Topic(TimestampMixin, Base):
@@ -48,22 +49,23 @@ class Topic(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("target_date", "slug", name="uq_topics_date_slug"),
         CheckConstraint(
-            "gs_paper IN ('GS_I', 'GS_II', 'GS_III', 'GS_IV', 'ESSAY', 'OTHER')",
-            name="gs_paper_valid",
+            "category IN ('INDIA_GOVERNANCE', 'ECONOMY_MARKETS', 'WORLD_GEOPOLITICS', "
+            "'SCIENCE_TECH', 'ENVIRONMENT_ENERGY', 'SOCIETY_CULTURE', 'GENERAL')",
+            name="category_valid",
         ),
         CheckConstraint(
             "consolidation_status IN ('pending', 'consolidated', 'notes_generated', 'failed')",
             name="consolidation_status_valid",
         ),
-        Index("ix_topics_date_paper_order", "target_date", "gs_paper", "display_order"),
+        Index("ix_topics_date_category_order", "target_date", "category", "display_order"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     target_date: Mapped[date] = mapped_column(Date, nullable=False)
     slug: Mapped[str] = mapped_column(String(255), nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
-    gs_paper: Mapped[str] = mapped_column(String(32), nullable=False)
-    syllabus_tags: Mapped[list[str]] = mapped_column(
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    topic_tags: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)

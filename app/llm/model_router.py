@@ -59,7 +59,7 @@ class ModelRouter:
         parsed = ModelsFileConfig.model_validate(raw)
 
         if settings.llm_classification_model:
-            for task_key in ("classification", "syllabus_mapping"):
+            for task_key in ("classification", "topic_mapping"):
                 if task_key in parsed.tasks:
                     route = parsed.tasks[task_key]
                     if settings.llm_classification_model != route.primary_model:

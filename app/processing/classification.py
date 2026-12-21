@@ -1,4 +1,4 @@
-"""Article-level GS classification and syllabus mapping service."""
+"""Article-level current-affairs classification and topic mapping service."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ from app.database.models.ingestion import Article
 from app.llm.client import OpenRouterClient
 from app.llm.prompts.loader import load_prompt
 from app.llm.schemas.classification import ArticleClassificationOutput
-from app.llm.validators import validate_classification_against_syllabus
+from app.llm.validators import validate_classification_against_taxonomy
 from app.logging import get_logger
-from app.processing.syllabus_mapping import SyllabusRegistry
+from app.processing.taxonomy import TopicTaxonomyRegistry
 
 logger = get_logger(__name__)
 
@@ -21,7 +21,7 @@ _MAX_CONTENT_CHARS = 6000
 
 
 class ClassifiedArticle(BaseModel):
-    """Article paired with validated UPSC classification metadata."""
+    """Article paired with validated category classification metadata."""
 
     article_id: int
     title: str
@@ -33,19 +33,19 @@ class ClassifiedArticle(BaseModel):
 
 
 class ArticleClassifier:
-    """Classifies extracted articles against `config/syllabus.yaml` via OpenRouter."""
+    """Classifies extracted articles against `config/categories.yaml` via OpenRouter."""
 
     def __init__(
         self,
         *,
         llm_client: OpenRouterClient,
-        syllabus: SyllabusRegistry,
-        prompt_name: str = "classification_v1",
+        taxonomy: TopicTaxonomyRegistry,
+        prompt_name: str = "classification_v2",
     ) -> None:
         self._llm = llm_client
-        self._syllabus = syllabus
+        self._taxonomy = taxonomy
         self._prompt = load_prompt(prompt_name)
-        self._taxonomy_text = syllabus.render_prompt_taxonomy()
+        self._taxonomy_text = taxonomy.render_prompt_taxonomy()
 
     @property
     def prompt_version(self) -> str:
@@ -68,7 +68,7 @@ class ArticleClassifier:
             return None
         try:
             parsed = ArticleClassificationOutput.model_validate(raw_cls)
-            validated = validate_classification_against_syllabus(parsed, self._syllabus)
+            validated = validate_classification_against_taxonomy(parsed, self._taxonomy)
         except (ValidationError, ValueError):
             return None
 
@@ -98,11 +98,11 @@ class ArticleClassifier:
 
         meta = article.metadata_json or {}
         subject_hint = str(meta.get("subject_hint") or "")
-        gs_badge = str(meta.get("gs_badge") or "none")
+        source_badge = str(meta.get("gs_badge") or "none")
         section_group = str(meta.get("section_group") or "none")
         content_text = (article.extracted_content or "")[:_MAX_CONTENT_CHARS]
 
-        candidates = self._syllabus.suggest_candidates(
+        candidates = self._taxonomy.suggest_candidates(
             title=article.title,
             subject_hint=subject_hint,
             content=content_text,
@@ -110,7 +110,7 @@ class ArticleClassifier:
         )
         hints_text = (
             "\n".join(
-                f"- code={t.code} | paper={t.gs_paper.value} | score={score}"
+                f"- code={t.code} | category={t.category.value} | score={score}"
                 for t, score in candidates
             )
             if candidates
@@ -118,9 +118,9 @@ class ArticleClassifier:
         )
 
         user_prompt = self._prompt.render_user(
-            syllabus_taxonomy=self._taxonomy_text,
+            category_taxonomy=self._taxonomy_text,
             candidate_hints=hints_text,
-            gs_badge=gs_badge,
+            source_badge=source_badge,
             section_group=section_group,
             subject_hint=subject_hint or "none",
             title=article.title,
@@ -135,7 +135,7 @@ class ArticleClassifier:
             response_model=ArticleClassificationOutput,
             target_date=target_date,
         )
-        validated = validate_classification_against_syllabus(result.output, self._syllabus)
+        validated = validate_classification_against_taxonomy(result.output, self._taxonomy)
         return ClassifiedArticle(
             article_id=article.id,
             title=article.title,
@@ -154,7 +154,7 @@ class ArticleClassifier:
         cached_by_article_id: dict[int, dict[str, Any]] | None = None,
         force: bool = False,
     ) -> list[ClassifiedArticle]:
-        """Classify a batch of articles for a study date."""
+        """Classify a batch of articles for a digest date."""
         cache = cached_by_article_id or {}
         classified: list[ClassifiedArticle] = []
         for article in articles:

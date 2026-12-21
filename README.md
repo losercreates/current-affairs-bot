@@ -1,50 +1,48 @@
-# UPSC Daily Current Affairs Intelligence & Study System
+# Current Affairs Brief
 
-Personal UPSC current-affairs automation pipeline built as a modular Python 3.12+ monolith with FastAPI, SQLAlchemy 2.x, Alembic, and PostgreSQL 16.
+Personal daily current-affairs and background intelligence pipeline built as a modular Python 3.12+ monolith with FastAPI, SQLAlchemy 2.x, Alembic, and PostgreSQL 16.
 
-> **Current Milestone:** Phase 0 — Project Foundation (configuration, structured logging, FastAPI skeleton, 14-table PostgreSQL schema, Alembic migrations, and test baseline).
+> **Current Status:** Foundation (Phase 0), Insights IAS Ingestion (Phase 1), Classification & Topic Consolidation (Phase 2), and general-interest rebranding are complete. Next up: **Phase 3 (Daily Notes & PDF Generation)**.
 
 ## Prerequisites (WSL2 + Docker Desktop)
 
 1. Python **3.12+** and [`uv`](https://docs.astral.sh/uv/).
 2. **Docker Desktop for Windows** with **Settings → Resources → WSL Integration** enabled for your Ubuntu WSL2 distro.
-3. Verify Docker is accessible inside WSL:
-   ```bash
-   docker --version && docker compose version
-   ```
 
 ## Local Setup
 
-1. Copy `.env.example` to `.env` and set strong local passwords for `POSTGRES_ADMIN_PASSWORD`, `POSTGRES_APP_PASSWORD`, and `DATABASE_URL`:
+1. Copy `.env.example` to `.env` and fill in local database passwords and `OPENROUTER_API_KEY`:
    ```bash
    cp .env.example .env
    ```
-2. Start PostgreSQL 16 (bound strictly to `127.0.0.1:5432`):
+2. Start PostgreSQL 16 (bound strictly to `127.0.0.1`):
    ```bash
-   docker compose up -d postgres
+   docker compose up -d postgres --wait
    ```
-3. Install Python dependencies:
+3. Install Python dependencies and apply migrations:
    ```bash
    uv sync
-   ```
-4. Apply database migrations:
-   ```bash
    uv run alembic upgrade head
    ```
-5. Verify database connectivity and initialize local storage directories:
+4. Verify database connectivity:
    ```bash
    uv run python -m app.cli check-db
-   uv run python -m app.cli init-storage
    ```
 
-## Running the API Server Locally
+## CLI Commands
 
 ```bash
-uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000
-```
+# Ingest daily articles (defaults to latest 2 IST days)
+uv run python -m app.cli ingest --source insights_ias --days 2
+uv run python -m app.cli list-articles --date 2026-12-18
 
-- Liveness: `curl -i http://127.0.0.1:8000/health`
-- Database readiness: `curl -i http://127.0.0.1:8000/health/ready`
+# Classify & consolidate topics by current-affairs category
+uv run python -m app.cli classify --date 2026-12-18
+uv run python -m app.cli list-topics --date 2026-12-18
+
+# Inspect OpenRouter token & USD cost telemetry
+uv run python -m app.cli llm-usage --date 2026-12-18
+```
 
 ## Running Linting & Tests
 
@@ -52,10 +50,5 @@ uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000
 uv run ruff check .
 uv run ruff format --check .
 uv run pytest tests/ -m "not integration" -v
-```
-
-To run the full test suite including live PostgreSQL integration checks (with `DATABASE_URL` configured and PostgreSQL running):
-
-```bash
-uv run pytest tests/ -v
+uv run pytest tests/ -v   # includes live PostgreSQL integration tests
 ```

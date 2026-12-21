@@ -33,8 +33,8 @@ class TopicWriteSpec:
     target_date: date
     slug: str
     title: str
-    gs_paper: str
-    syllabus_tags: list[str]
+    category: str
+    topic_tags: list[str]
     summary: str
     consolidation_status: str
     display_order: int
@@ -111,8 +111,8 @@ class TopicRepository(BaseRepository[Topic]):
                 target_date=spec.target_date,
                 slug=spec.slug,
                 title=spec.title,
-                gs_paper=spec.gs_paper,
-                syllabus_tags=spec.syllabus_tags,
+                category=spec.category,
+                topic_tags=spec.topic_tags,
                 summary=spec.summary,
                 consolidation_status=spec.consolidation_status,
                 display_order=spec.display_order,

@@ -1,4 +1,4 @@
-"""Initial 14-table schema for UPSC Current Affairs Intelligence System.
+"""Initial 14-table schema for Current Affairs Brief.
 
 Revision ID: 0001_initial_schema
 Revises:
@@ -57,9 +57,9 @@ def upgrade() -> None:
         sa.Column("target_date", sa.Date(), nullable=False),
         sa.Column("slug", sa.String(length=255), nullable=False),
         sa.Column("title", sa.Text(), nullable=False),
-        sa.Column("gs_paper", sa.String(length=32), nullable=False),
+        sa.Column("category", sa.String(length=32), nullable=False),
         sa.Column(
-            "syllabus_tags",
+            "topic_tags",
             postgresql.JSONB(astext_type=sa.Text()),
             server_default=sa.text("'[]'::jsonb"),
             nullable=False,
@@ -85,8 +85,9 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "gs_paper IN ('GS_I', 'GS_II', 'GS_III', 'GS_IV', 'ESSAY', 'OTHER')",
-            name="gs_paper_valid",
+            "category IN ('INDIA_GOVERNANCE', 'ECONOMY_MARKETS', 'WORLD_GEOPOLITICS', "
+            "'SCIENCE_TECH', 'ENVIRONMENT_ENERGY', 'SOCIETY_CULTURE', 'GENERAL')",
+            name="category_valid",
         ),
         sa.CheckConstraint(
             "consolidation_status IN ('pending', 'consolidated', 'notes_generated', 'failed')",
@@ -96,9 +97,9 @@ def upgrade() -> None:
         sa.UniqueConstraint("target_date", "slug", name="uq_topics_date_slug"),
     )
     op.create_index(
-        "ix_topics_date_paper_order",
+        "ix_topics_date_category_order",
         "topics",
-        ["target_date", "gs_paper", "display_order"],
+        ["target_date", "category", "display_order"],
         unique=False,
     )
 
@@ -670,6 +671,6 @@ def downgrade() -> None:
     op.drop_table("telegram_users")
     op.drop_table("quizzes")
     op.drop_table("daily_digests")
-    op.drop_index("ix_topics_date_paper_order", table_name="topics")
+    op.drop_index("ix_topics_date_category_order", table_name="topics")
     op.drop_table("topics")
     op.drop_table("sources")

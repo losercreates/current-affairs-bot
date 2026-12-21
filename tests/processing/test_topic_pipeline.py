@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from app.config import Settings
-from app.database.models.content import GSPaper
+from app.database.models.content import TopicCategory
 from app.database.models.ingestion import Article, ExtractionStatus, Source
 from app.database.repositories.processing_repo import (
     LLMUsageRepository,
@@ -26,7 +26,7 @@ from app.llm.model_router import ModelRouter
 from app.llm.schemas.common import LLMUsageMetrics
 from app.processing.classification import ArticleClassifier
 from app.processing.consolidation import TopicConsolidator, TopicPipeline
-from app.processing.syllabus_mapping import SyllabusRegistry
+from app.processing.taxonomy import TopicTaxonomyRegistry
 from pydantic import SecretStr
 
 
@@ -54,7 +54,7 @@ async def test_topic_pipeline_classifies_consolidates_and_skips_cached() -> None
             "India–EU free trade agreement",
             "Bilateral trade negotiations concluded after two decades.",
             "International Relations",
-            "GS 1",  # deliberate badge mismatch from source
+            "GS 1",  # advisory source badge mismatch
         ),
         _make_article(
             2,
@@ -76,33 +76,29 @@ async def test_topic_pipeline_classifies_consolidates_and_skips_cached() -> None
             llm_calls["classify"] += 1
             if "India–EU" in user_msg:
                 payload = {
-                    "primary_gs_paper": "GS_II",
-                    "secondary_gs_papers": ["GS_III"],
-                    "syllabus_codes": ["GS2_IR_BILATERAL_REGIONAL", "GS3_ECON_INFRA_TRADE"],
+                    "primary_category": "WORLD_GEOPOLITICS",
+                    "secondary_categories": ["ECONOMY_MARKETS"],
+                    "topic_codes": ["WORLD_BILATERAL_TRADE", "ECON_INFRA_INDUSTRY"],
                     "topic_title": "India–EU Free Trade Agreement",
                     "key_entities": ["India", "European Union", "FTA"],
-                    "is_prelims_relevant": True,
-                    "is_mains_relevant": True,
                     "relevance_score": 0.95,
                     "summary": (
                         "India and EU concluded a comprehensive FTA covering trade and MSMEs."
                     ),
-                    "rationale": "Bilateral trade & diplomacy under GS-II International Relations.",
+                    "rationale": "Bilateral trade & diplomacy under world geopolitics.",
                 }
             else:
                 payload = {
-                    "primary_gs_paper": "GS_III",
-                    "secondary_gs_papers": [],
-                    "syllabus_codes": ["GS3_ENVIRONMENT_CLIMATE"],
+                    "primary_category": "ENVIRONMENT_ENERGY",
+                    "secondary_categories": [],
+                    "topic_codes": ["ENV_CLIMATE_FINANCE"],
                     "topic_title": "India's Climate Finance Taxonomy",
                     "key_entities": ["Climate Finance Taxonomy", "Green Finance"],
-                    "is_prelims_relevant": True,
-                    "is_mains_relevant": True,
                     "relevance_score": 0.88,
                     "summary": (
                         "Taxonomy classifies climate-aligned investments for net-zero transition."
                     ),
-                    "rationale": "Environment & climate policy under GS-III.",
+                    "rationale": "Climate policy and green finance framework.",
                 }
         else:
             llm_calls["consolidate"] += 1
@@ -111,8 +107,8 @@ async def test_topic_pipeline_classifies_consolidates_and_skips_cached() -> None
                     {
                         "title": "India's Climate Finance Taxonomy",
                         "slug": "climate-finance-taxonomy",
-                        "gs_paper": "GS_III",
-                        "syllabus_codes": ["GS3_ENVIRONMENT_CLIMATE"],
+                        "category": "ENVIRONMENT_ENERGY",
+                        "topic_codes": ["ENV_CLIMATE_FINANCE"],
                         "summary": "Taxonomy guiding sustainable and transition finance.",
                         "article_ids": [2],
                         "primary_article_id": 2,
@@ -120,8 +116,8 @@ async def test_topic_pipeline_classifies_consolidates_and_skips_cached() -> None
                     {
                         "title": "India–EU Free Trade Agreement",
                         "slug": "india-eu-fta",
-                        "gs_paper": "GS_II",
-                        "syllabus_codes": ["GS2_IR_BILATERAL_REGIONAL"],
+                        "category": "WORLD_GEOPOLITICS",
+                        "topic_codes": ["WORLD_BILATERAL_TRADE"],
                         "summary": "Strategic and economic impact of the India-EU FTA.",
                         "article_ids": [1],
                         "primary_article_id": 1,
@@ -141,10 +137,10 @@ async def test_topic_pipeline_classifies_consolidates_and_skips_cached() -> None
         _env_file=None,
         openrouter_api_key=SecretStr("sk-or-test-key"),
         models_config_path=Path("config/models.yaml"),
-        syllabus_config_path=Path("config/syllabus.yaml"),
+        taxonomy_config_path=Path("config/categories.yaml"),
     )
     router = ModelRouter.from_settings(settings)
-    syllabus = SyllabusRegistry.from_yaml(settings.syllabus_config_path)
+    taxonomy = TopicTaxonomyRegistry.from_yaml(settings.taxonomy_config_path)
     llm_client = OpenRouterClient(
         settings=settings,
         router=router,
@@ -154,8 +150,8 @@ async def test_topic_pipeline_classifies_consolidates_and_skips_cached() -> None
     fake_session = AsyncMock()
     pipeline = TopicPipeline(
         session=fake_session,
-        classifier=ArticleClassifier(llm_client=llm_client, syllabus=syllabus),
-        consolidator=TopicConsolidator(llm_client=llm_client, syllabus=syllabus),
+        classifier=ArticleClassifier(llm_client=llm_client, taxonomy=taxonomy),
+        consolidator=TopicConsolidator(llm_client=llm_client, taxonomy=taxonomy),
     )
 
     stored_specs: list[TopicWriteSpec] = []
@@ -198,8 +194,11 @@ async def test_topic_pipeline_classifies_consolidates_and_skips_cached() -> None
     assert run1.skipped_unchanged is False
     assert llm_calls == {"classify": 2, "consolidate": 1}
 
-    # GS_II must be ordered before GS_III!
-    assert [s.gs_paper for s in stored_specs] == [GSPaper.GS_II.value, GSPaper.GS_III.value]
+    # WORLD_GEOPOLITICS must be ordered before ENVIRONMENT_ENERGY
+    assert [s.category for s in stored_specs] == [
+        TopicCategory.WORLD_GEOPOLITICS.value,
+        TopicCategory.ENVIRONMENT_ENERGY.value,
+    ]
     assert stored_specs[0].display_order == 1
     assert stored_specs[1].display_order == 2
 
@@ -251,10 +250,10 @@ async def test_live_postgresql_topic_and_usage_repositories() -> None:
                 [
                     TopicWriteSpec(
                         target_date=date(2099, 1, 1),
-                        slug="gs-ii-test-topic",
+                        slug="world-geopolitics-test-topic",
                         title="Test Topic",
-                        gs_paper=GSPaper.GS_II.value,
-                        syllabus_tags=["GS2_IR_BILATERAL_REGIONAL"],
+                        category=TopicCategory.WORLD_GEOPOLITICS.value,
+                        topic_tags=["WORLD_BILATERAL_TRADE"],
                         summary="Test summary",
                         consolidation_status="consolidated",
                         display_order=1,
@@ -276,12 +275,12 @@ async def test_live_postgresql_topic_and_usage_repositories() -> None:
             usage_repo = LLMUsageRepository(session)
             await usage_repo.record_usage(
                 LLMUsageMetrics(
-                    model_name="google/gemini-2.5-flash-lite",
+                    model_name="openai/gpt-4o-mini",
                     task_type="classification",
-                    prompt_version="classification_v1",
+                    prompt_version="classification_v2",
                     input_tokens=100,
                     output_tokens=20,
-                    estimated_cost_usd=Decimal("0.000018"),
+                    estimated_cost_usd=Decimal("0.000027"),
                     latency_ms=120,
                     success=True,
                 ),
