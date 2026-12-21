@@ -79,3 +79,16 @@ class ArticleRepository(BaseRepository[Article]):
         stmt = stmt.order_by(Article.id)
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
+
+    async def list_extracted_by_date(self, target_date: date) -> list[Article]:
+        """List active extracted (non-duplicate, non-failed) articles for an IST date."""
+        stmt = (
+            select(Article)
+            .where(
+                Article.published_date_ist == target_date,
+                Article.extraction_status == ExtractionStatus.EXTRACTED.value,
+            )
+            .order_by(Article.id)
+        )
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())

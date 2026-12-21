@@ -1,0 +1,70 @@
+# OpenRouter task-to-model routing and catalog pricing (USD per 1M tokens)
+# Verified against https://openrouter.ai/api/v1/models
+
+tasks:
+  classification:
+    primary_model: openai/gpt-4o-mini
+    fallback_models:
+      - google/gemini-3.1-flash-lite
+    temperature: 0.1
+    max_tokens: 1500
+    use_structured_outputs: true
+
+  syllabus_mapping:
+    primary_model: openai/gpt-4o-mini
+    fallback_models:
+      - google/gemini-3.1-flash-lite
+    temperature: 0.1
+    max_tokens: 1200
+    use_structured_outputs: true
+
+  topic_consolidation:
+    primary_model: google/gemini-3.1-flash-lite
+    fallback_models:
+      - deepseek/deepseek-v3.2
+      - openai/gpt-4.1-mini
+    temperature: 0.15
+    max_tokens: 2500
+    use_structured_outputs: true
+
+  # Reserved defaults for Phases 3-4 (configurable before activation)
+  study_notes:
+    primary_model: openai/gpt-4.1-mini
+    fallback_models:
+      - google/gemini-3.1-flash-lite
+    temperature: 0.25
+    max_tokens: 6000
+    use_structured_outputs: true
+
+  mcq_generation:
+    primary_model: google/gemini-3.1-flash-lite
+    fallback_models:
+      - openai/gpt-4.1-mini
+    temperature: 0.2
+    max_tokens: 4500
+    use_structured_outputs: true
+
+  answer_verification:
+    primary_model: openai/gpt-4.1-mini
+    fallback_models:
+      - deepseek/deepseek-v3.2
+    temperature: 0.1
+    max_tokens: 2500
+    use_structured_outputs: true
+
+pricing_usd_per_1m:
+  google/gemini-2.5-flash-lite:
+    input: 0.10
+    output: 0.40
+  openai/gpt-4o-mini:
+    input: 0.15
+    output: 0.60
+  google/gemini-3.1-flash-lite:
+    input: 0.25
+    output: 1.50
+  deepseek/deepseek-v3.2:
+    input: 0.26
+    output: 0.38
+  openai/gpt-4.1-mini:
+    input: 0.40
+    output: 1.60

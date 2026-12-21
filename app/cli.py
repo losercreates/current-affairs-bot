@@ -9,6 +9,7 @@ from datetime import date
 
 from app.config import get_settings
 from app.database.repositories.ingestion_repo import ArticleRepository
+from app.database.repositories.processing_repo import LLMUsageRepository, TopicRepository
 from app.database.session import (
     create_engine_from_settings,
     create_session_factory,
@@ -19,7 +20,12 @@ from app.ingestion.fetchers.http_fetcher import HttpFetcher
 from app.ingestion.pipeline import IngestionPipeline
 from app.ingestion.schemas import load_sources_config
 from app.ingestion.storage import IngestionStorage
+from app.llm.client import OpenRouterClient
+from app.llm.model_router import ModelRouter
 from app.logging import configure_logging, get_logger
+from app.processing.classification import ArticleClassifier
+from app.processing.consolidation import TopicConsolidator, TopicPipeline
+from app.processing.syllabus_mapping import SyllabusRegistry
 
 
 async def _check_db() -> int:
@@ -122,6 +128,85 @@ async def _list_articles(target_date: date) -> int:
         await engine.dispose()
 
 
+async def _run_classify(*, target_date: date, force: bool, dry_run: bool) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    router = ModelRouter.from_settings(settings)
+    syllabus = SyllabusRegistry.from_yaml(settings.syllabus_config_path)
+
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            usage_repo = LLMUsageRepository(session)
+            llm_client = OpenRouterClient(
+                settings=settings,
+                router=router,
+                usage_recorder=usage_repo.record_usage,
+            )
+            classifier = ArticleClassifier(llm_client=llm_client, syllabus=syllabus)
+            consolidator = TopicConsolidator(llm_client=llm_client, syllabus=syllabus)
+            pipeline = TopicPipeline(
+                session=session,
+                classifier=classifier,
+                consolidator=consolidator,
+            )
+            result = await pipeline.run(target_date=target_date, force=force, dry_run=dry_run)
+            print(result.model_dump_json(indent=2))
+            return 0
+    finally:
+        await engine.dispose()
+
+
+async def _list_topics(target_date: date) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            repo = TopicRepository(session)
+            topics = await repo.list_by_date(target_date)
+            print(f"Consolidated topics for {target_date.isoformat()}: {len(topics)}")
+            for topic in topics:
+                tags = ", ".join(topic.syllabus_tags)
+                print(f"\n[{topic.display_order}] {topic.gs_paper} | {topic.title} ({tags})")
+                if topic.summary:
+                    print(f"    Summary: {topic.summary}")
+                for link in topic.article_links:
+                    marker = "*" if link.is_primary else "-"
+                    print(f"    {marker} Article #{link.article_id}: {link.article.title}")
+        return 0
+    finally:
+        await engine.dispose()
+
+
+async def _llm_usage(target_date: date | None) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            repo = LLMUsageRepository(session)
+            rows = await repo.summarize_usage(target_date=target_date)
+            scope = target_date.isoformat() if target_date else "ALL DATES"
+            print(f"LLM usage summary ({scope}):")
+            if not rows:
+                print("  No LLM usage logged yet.")
+                return 0
+            for r in rows:
+                print(
+                    f"  {r.task_type:20s} | {r.model_name:32s} | {r.prompt_version:18s} | "
+                    f"calls={r.successful_calls}/{r.total_calls} | "
+                    f"in={r.input_tokens} out={r.output_tokens} | "
+                    f"usd=${r.estimated_cost_usd:.6f}"
+                )
+        return 0
+    finally:
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.cli",
@@ -154,6 +239,31 @@ def main(argv: list[str] | None = None) -> int:
         "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
     )
 
+    classify_parser = subparsers.add_parser(
+        "classify", help="Classify articles and consolidate UPSC topics for an IST date"
+    )
+    classify_parser.add_argument(
+        "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
+    )
+    classify_parser.add_argument(
+        "--force", action="store_true", help="Reclassify and reconsolidate even if cached"
+    )
+    classify_parser.add_argument(
+        "--dry-run", action="store_true", help="Run LLM classification without writing to DB"
+    )
+
+    topics_parser = subparsers.add_parser(
+        "list-topics", help="Display consolidated UPSC topics for an IST date"
+    )
+    topics_parser.add_argument(
+        "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
+    )
+
+    usage_parser = subparsers.add_parser("llm-usage", help="Display LLM token and cost summary")
+    usage_parser.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="Optional IST date filter"
+    )
+
     args = parser.parse_args(argv)
     if args.command == "check-db":
         return asyncio.run(_check_db())
@@ -172,6 +282,14 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "list-articles":
         return asyncio.run(_list_articles(args.date))
+    if args.command == "classify":
+        return asyncio.run(
+            _run_classify(target_date=args.date, force=args.force, dry_run=args.dry_run)
+        )
+    if args.command == "list-topics":
+        return asyncio.run(_list_topics(args.date))
+    if args.command == "llm-usage":
+        return asyncio.run(_llm_usage(args.date))
     return 1
 
 

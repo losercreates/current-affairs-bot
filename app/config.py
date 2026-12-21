@@ -62,6 +62,17 @@ class Settings(BaseSettings):
     ingest_default_lookback_days: int = Field(default=2, ge=1, le=60)
     ingest_user_agent: str = "UPSCStudySystem/0.1 (+personal-study-pipeline)"
 
+    # LLM / OpenRouter & Processing
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_timeout_seconds: float = Field(default=45.0, gt=0.0, le=300.0)
+    openrouter_max_retries: int = Field(default=3, ge=1, le=6)
+    openrouter_site_url: str = "http://127.0.0.1"
+    openrouter_app_title: str = "upsc-current-affairs"
+    models_config_path: Path = Path("./config/models.yaml")
+    syllabus_config_path: Path = Path("./config/syllabus.yaml")
+    llm_classification_model: str | None = None
+    llm_consolidation_model: str | None = None
+
     @field_validator("telegram_allowed_chat_id", mode="before")
     @classmethod
     def _empty_str_to_none(cls, value: object) -> object:
@@ -85,10 +96,24 @@ class Settings(BaseSettings):
             raise ValueError(f"Time must be in 24-hour HH:MM format, got {value!r}")
         return value
 
-    @field_validator("storage_dir", "sources_config_path")
+    @field_validator(
+        "storage_dir",
+        "sources_config_path",
+        "models_config_path",
+        "syllabus_config_path",
+    )
     @classmethod
     def _resolve_path(cls, value: Path) -> Path:
         return value.expanduser().resolve()
+
+    @field_validator("openrouter_base_url")
+    @classmethod
+    def _validate_openrouter_url(cls, value: str) -> str:
+        cleaned = value.strip().rstrip("/")
+        parsed = urlsplit(cleaned)
+        if parsed.scheme.lower() != "https" or not parsed.hostname:
+            raise ValueError("OPENROUTER_BASE_URL must be an HTTPS URL")
+        return cleaned
 
     @property
     def zoneinfo(self) -> ZoneInfo:
