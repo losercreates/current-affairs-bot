@@ -72,6 +72,18 @@ class ModelRouter:
                 route.fallback_models = [route.primary_model, *route.fallback_models]
                 route.primary_model = settings.llm_consolidation_model
 
+        if settings.llm_notes_model and "study_notes" in parsed.tasks:
+            route = parsed.tasks["study_notes"]
+            if settings.llm_notes_model != route.primary_model:
+                route.fallback_models = [route.primary_model, *route.fallback_models]
+                route.primary_model = settings.llm_notes_model
+
+        if settings.llm_notes_verify_model and "notes_verification" in parsed.tasks:
+            route = parsed.tasks["notes_verification"]
+            if settings.llm_notes_verify_model != route.primary_model:
+                route.fallback_models = [route.primary_model, *route.fallback_models]
+                route.primary_model = settings.llm_notes_verify_model
+
         return cls(parsed)
 
     def get_route(self, task_type: str) -> TaskRoute:

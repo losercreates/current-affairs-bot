@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     taxonomy_config_path: Path = Path("./config/categories.yaml")
     llm_classification_model: str | None = None
     llm_consolidation_model: str | None = None
+    llm_notes_model: str | None = None
+    llm_notes_verify_model: str | None = None
+    verify_notes_enabled: bool = True
 
     @field_validator("telegram_allowed_chat_id", mode="before")
     @classmethod

@@ -1,6 +1,7 @@
 """Database repository layer."""
 
 from app.database.repositories.base import BaseRepository
+from app.database.repositories.documents_repo import DailyDigestRepository, StudyNoteRepository
 from app.database.repositories.ingestion_repo import ArticleRepository
 from app.database.repositories.processing_repo import (
     LLMUsageRepository,
@@ -14,10 +15,12 @@ from app.database.repositories.system_repo import ProcessingJobRepository, Sourc
 __all__ = [
     "ArticleRepository",
     "BaseRepository",
+    "DailyDigestRepository",
     "LLMUsageRepository",
     "LLMUsageSummaryRow",
     "ProcessingJobRepository",
     "SourceRepository",
+    "StudyNoteRepository",
     "TopicLinkSpec",
     "TopicRepository",
     "TopicWriteSpec",

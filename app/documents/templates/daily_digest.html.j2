@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>{{ brand_name }} — {{ target_date_label }}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 20mm 16mm 18mm 16mm;
+      @top-left {
+        content: "{{ brand_name | upper }}";
+        font-family: "Ubuntu Sans", "DejaVu Sans", sans-serif;
+        font-size: 7.5pt;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #64748b;
+        border-bottom: 0.5pt solid #cbd5e1;
+        padding-bottom: 3pt;
+      }
+      @top-right {
+        content: "{{ target_date_label }}";
+        font-family: "Ubuntu Sans", "DejaVu Sans", sans-serif;
+        font-size: 7.5pt;
+        color: #64748b;
+        border-bottom: 0.5pt solid #cbd5e1;
+        padding-bottom: 3pt;
+      }
+      @bottom-left {
+        content: "Daily Current Affairs & Background Briefing";
+        font-family: "Ubuntu Sans", "DejaVu Sans", sans-serif;
+        font-size: 7.5pt;
+        color: #94a3b8;
+        border-top: 0.5pt solid #e2e8f0;
+        padding-top: 3pt;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: "Ubuntu Sans", "DejaVu Sans", sans-serif;
+        font-size: 7.5pt;
+        font-weight: 600;
+        color: #475569;
+        border-top: 0.5pt solid #e2e8f0;
+        padding-top: 3pt;
+      }
+    }
+
+    @page :first {
+      margin: 18mm 18mm 18mm 18mm;
+      @top-left { content: none; border: none; }
+      @top-right { content: none; border: none; }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: "Ubuntu", "DejaVu Sans", sans-serif;
+      font-size: 9.8pt;
+      line-height: 1.56;
+      color: #1e293b;
+      margin: 0;
+      padding: 0;
+    }
+
+    /* Cover / Masthead */
+    .masthead {
+      border-top: 4pt solid #0f172a;
+      border-bottom: 1.5pt solid #0f172a;
+      padding: 18pt 0 14pt 0;
+      margin-bottom: 18pt;
+    }
+
+    .masthead-kicker {
+      font-family: "Ubuntu Sans", "DejaVu Sans", sans-serif;
+      font-size: 8pt;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #0f766e;
+      margin-bottom: 6pt;
+    }
+
+    .masthead h1 {
+      font-family: "DejaVu Serif", Georgia, serif;
+      font-size: 26pt;
+      line-height: 1.15;
+      color: #0f172a;
+      margin: 0 0 6pt 0;
+    }
+
+    .masthead-date {
+      font-size: 12pt;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 10pt;
+    }
+
+    .masthead-stats {
+      font-size: 8.8pt;
+      color: #475569;
+      margin: 0;
+    }
+
+    .masthead-stats span {
+      margin-right: 12pt;
+    }
+
+    .cat-chips {
+      margin-top: 10pt;
+    }
+
+    .cat-chip {
+      display: inline-block;
+      font-size: 7.4pt;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 2pt 7pt;
+      border-radius: 3pt;
+      margin: 2pt 4pt 2pt 0;
+      background-color: #f1f5f9;
+      color: #334155;
+      border: 0.5pt solid #cbd5e1;
+    }
+
+    /* Table of Contents */
+    .toc {
+      background-color: #f8fafc;
+      border: 0.75pt solid #cbd5e1;
+      border-radius: 4pt;
+      padding: 12pt 14pt;
+      margin-bottom: 20pt;
+      break-inside: avoid;
+    }
+
+    .toc-title {
+      font-family: "DejaVu Serif", Georgia, serif;
+      font-size: 12.5pt;
+      color: #0f172a;
+      margin: 0 0 8pt 0;
+      padding-bottom: 4pt;
+      border-bottom: 1pt solid #e2e8f0;
+    }
+
+    .toc-group {
+      margin-bottom: 7pt;
+    }
+
+    .toc-group-label {
+      font-size: 7.6pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #475569;
+      margin: 0 0 2pt 0;
+    }
+
+    .toc-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .toc-list li {
+      font-size: 9pt;
+      padding: 1.5pt 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+
+    .toc-list a {
+      color: #1e293b;
+      text-decoration: none;
+    }
+
+    .toc-list a::after {
+      content: target-counter(attr(href), page);
+      font-family: "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+      font-size: 8pt;
+      color: #64748b;
+      margin-left: 8pt;
+    }
+
+    /* Category Section Header */
+    .category-banner {
+      margin: 22pt 0 12pt 0;
+      padding: 6pt 10pt;
+      border-left: 4pt solid #0f766e;
+      background-color: #f1f5f9;
+      break-after: avoid;
+    }
+
+    .category-banner--WORLD_GEOPOLITICS { border-left-color: #1d4ed8; background-color: #eff6ff; }
+    .category-banner--INDIA_GOVERNANCE { border-left-color: #0f766e; background-color: #f0fdfa; }
+    .category-banner--ECONOMY_MARKETS { border-left-color: #b45309; background-color: #fffbeb; }
+    .category-banner--SCIENCE_TECH { border-left-color: #6d28d9; background-color: #f5f3ff; }
+    .category-banner--ENVIRONMENT_ENERGY { border-left-color: #15803d; background-color: #f0fdf4; }
+    .category-banner--SOCIETY_CULTURE { border-left-color: #be123c; background-color: #fff1f2; }
+    .category-banner--GENERAL { border-left-color: #475569; background-color: #f8fafc; }
+
+    .category-banner h2 {
+      font-family: "Ubuntu Sans", "DejaVu Sans", sans-serif;
+      font-size: 10pt;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #0f172a;
+      margin: 0;
+    }
+
+    /* Topic Entry */
+    .topic {
+      margin-bottom: 22pt;
+      padding-bottom: 14pt;
+      border-bottom: 1pt solid #e2e8f0;
+    }
+
+    .topic-header {
+      break-after: avoid;
+      break-inside: avoid;
+      margin-bottom: 10pt;
+    }
+
+    .topic-meta-row {
+      margin-bottom: 4pt;
+    }
+
+    .topic-badge {
+      display: inline-block;
+      font-family: "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+      font-size: 7pt;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #0f766e;
+      background-color: #f0fdfa;
+      border: 0.5pt solid #99f6e4;
+      padding: 1.5pt 5pt;
+      border-radius: 2pt;
+      margin-right: 6pt;
+    }
+
+    .review-badge {
+      display: inline-block;
+      font-size: 7pt;
+      font-weight: 700;
+      color: #92400e;
+      background-color: #fef3c7;
+      border: 0.5pt solid #fcd34d;
+      padding: 1.5pt 5pt;
+      border-radius: 2pt;
+    }
+
+    .topic h3 {
+      font-family: "DejaVu Serif", Georgia, serif;
+      font-size: 15.5pt;
+      line-height: 1.25;
+      color: #0f172a;
+      margin: 3pt 0 4pt 0;
+    }
+
+    .topic-tags {
+      font-family: "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+      font-size: 7.2pt;
+      color: #64748b;
+      margin: 0;
+    }
+
+    .section-block {
+      margin: 9pt 0;
+    }
+
+    .section-block h4 {
+      font-family: "Ubuntu Sans", "DejaVu Sans", sans-serif;
+      font-size: 9pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #334155;
+      margin: 0 0 4pt 0;
+      padding-bottom: 1.5pt;
+      border-bottom: 0.5pt solid #e2e8f0;
+      break-after: avoid;
+    }
+
+    .lead-box {
+      background-color: #f8fafc;
+      border-left: 3pt solid #334155;
+      padding: 7pt 10pt;
+      margin: 6pt 0 10pt 0;
+      break-inside: avoid;
+    }
+
+    .lead-box p {
+      margin: 0;
+      font-size: 9.8pt;
+      color: #0f172a;
+    }
+
+    p {
+      margin: 0 0 5pt 0;
+    }
+
+    ul {
+      margin: 2pt 0 6pt 0;
+      padding-left: 16pt;
+    }
+
+    li {
+      margin-bottom: 3.5pt;
+    }
+
+    /* Tables */
+    .table-wrap {
+      margin: 9pt 0;
+      break-inside: avoid;
+    }
+
+    .table-title {
+      font-size: 8.6pt;
+      font-weight: 700;
+      color: #1e293b;
+      margin-bottom: 3pt;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 8.7pt;
+      line-height: 1.4;
+    }
+
+    th {
+      background-color: #0f172a;
+      color: #f8fafc;
+      text-align: left;
+      padding: 4.5pt 6pt;
+      font-weight: 700;
+      border: 0.5pt solid #0f172a;
+    }
+
+    td {
+      padding: 4pt 6pt;
+      border: 0.5pt solid #cbd5e1;
+      vertical-align: top;
+    }
+
+    tr:nth-child(even) td {
+      background-color: #f8fafc;
+    }
+
+    /* Quick Facts Callout */
+    .facts-box {
+      background-color: #f0fdfa;
+      border: 0.75pt solid #99f6e4;
+      border-radius: 4pt;
+      padding: 8pt 11pt;
+      margin: 10pt 0;
+      break-inside: avoid;
+    }
+
+    .facts-box h4 {
+      border-bottom-color: #99f6e4;
+      color: #0f766e;
+    }
+
+    .facts-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .facts-list li {
+      font-size: 9pt;
+      padding: 2pt 0;
+      border-bottom: 0.4pt dotted #99f6e4;
+    }
+
+    .facts-list li:last-child {
+      border-bottom: none;
+    }
+
+    .facts-label {
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    /* Sources */
+    .sources-box {
+      margin-top: 9pt;
+      padding-top: 5pt;
+      border-top: 0.5pt dashed #cbd5e1;
+      font-size: 8.2pt;
+      color: #475569;
+      break-inside: avoid;
+    }
+
+    .sources-box strong {
+      color: #334155;
+    }
+
+    .sources-list {
+      list-style: none;
+      margin: 3pt 0 0 0;
+      padding: 0;
+    }
+
+    .sources-list li {
+      margin-bottom: 2pt;
+    }
+
+    .sources-list a {
+      color: #0369a1;
+      text-decoration: underline;
+    }
+
+    .page-break {
+      page-break-before: always;
+    }
+
+    .footer-note {
+      margin-top: 16pt;
+      padding-top: 8pt;
+      border-top: 0.75pt solid #cbd5e1;
+      font-size: 7.8pt;
+      color: #64748b;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-kicker">Daily Current Affairs &amp; Background Briefing</div>
+    <h1>{{ brand_name }}</h1>
+    <div class="masthead-date">{{ target_date_label }}</div>
+    <p class="masthead-stats">
+      <span><strong>{{ topic_count }}</strong> consolidated topic{{ "" if topic_count == 1 else "s" }}</span>
+      <span><strong>{{ article_count }}</strong> source article{{ "" if article_count == 1 else "s" }}</span>
+      <span>Edition <strong>v{{ version }}</strong></span>
+    </p>
+    <div class="cat-chips">
+      {% for group in category_groups %}
+        <span class="cat-chip">{{ group.label }} ({{ group.topics | length }})</span>
+      {% endfor %}
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="Table of contents">
+    <h2 class="toc-title">Contents</h2>
+    {% for group in category_groups %}
+      <div class="toc-group">
+        <div class="toc-group-label">{{ group.label }}</div>
+        <ul class="toc-list">
+          {% for item in group.topics %}
+            <li>
+              <a href="#topic-{{ item.slug }}">{{ item.display_order }}. {{ item.title }}</a>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endfor %}
+  </nav>
+
+  {% for group in category_groups %}
+    <div class="category-banner category-banner--{{ group.category }}">
+      <h2>{{ group.label }}</h2>
+    </div>
+
+    {% for item in group.topics %}
+      <article class="topic" id="topic-{{ item.slug }}">
+        <header class="topic-header">
+          <div class="topic-meta-row">
+            <span class="topic-badge">{{ group.label }}</span>
+            {% if item.validation_status in ("flagged", "failed") %}
+              <span class="review-badge">Note: Minor fact-check review flagged</span>
+            {% endif %}
+          </div>
+          <h3>{{ item.display_order }}. {{ item.title }}</h3>
+          {% if item.topic_tags %}
+            <p class="topic-tags">{{ item.topic_tags | join(" · ") }}</p>
+          {% endif %}
+        </header>
+
+        <section class="lead-box">
+          <p><strong>What happened:</strong> {{ item.note.why_in_news }}</p>
+        </section>
+
+        <section class="section-block">
+          <h4>Background &amp; Context</h4>
+          <ul>
+            {% for point in item.note.background_and_context %}
+              <li>{{ point }}</li>
+            {% endfor %}
+          </ul>
+        </section>
+
+        <section class="section-block">
+          <h4>Key Developments &amp; Data</h4>
+          <ul>
+            {% for point in item.note.current_developments %}
+              <li>{{ point }}</li>
+            {% endfor %}
+          </ul>
+          {% for table in item.note.tables %}
+            <div class="table-wrap">
+              <div class="table-title">{{ table.title }}</div>
+              <table>
+                <thead>
+                  <tr>
+                    {% for h in table.headers %}
+                      <th>{{ h }}</th>
+                    {% endfor %}
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for row in table.rows %}
+                    <tr>
+                      {% for cell in row %}
+                        <td>{{ cell }}</td>
+                      {% endfor %}
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% endfor %}
+        </section>
+
+        <section class="section-block">
+          <h4>Why It Matters</h4>
+          <ul>
+            {% for point in item.note.significance_and_implications %}
+              <li>{{ point }}</li>
+            {% endfor %}
+          </ul>
+        </section>
+
+        <section class="section-block">
+          <h4>Challenges &amp; Limitations</h4>
+          <ul>
+            {% for point in item.note.challenges %}
+              <li>{{ point }}</li>
+            {% endfor %}
+          </ul>
+        </section>
+
+        <section class="section-block">
+          <h4>Outlook &amp; Way Forward</h4>
+          <ul>
+            {% for point in item.note.way_forward %}
+              <li>{{ point }}</li>
+            {% endfor %}
+          </ul>
+        </section>
+
+        <section class="facts-box">
+          <h4>Quick Facts &amp; Key Terms</h4>
+          <ul class="facts-list">
+            {% for fact in item.note.key_facts %}
+              <li><span class="facts-label">{{ fact.label }}:</span> {{ fact.detail }}</li>
+            {% endfor %}
+          </ul>
+        </section>
+
+        {% if item.sources %}
+          <footer class="sources-box">
+            <strong>Sources:</strong>
+            <ul class="sources-list">
+              {% for src in item.sources %}
+                <li>
+                  {% if src.url %}
+                    <a href="{{ src.url }}" target="_blank" rel="noopener noreferrer">{{ src.title }}</a>
+                  {% else %}
+                    {{ src.title }}
+                  {% endif %}
+                  {% if src.published_date %} ({{ src.published_date }}){% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </footer>
+        {% endif %}
+      </article>
+    {% endfor %}
+  {% endfor %}
+
+  <div class="footer-note">
+    Generated by {{ brand_name }} · Sources are attributed and linked directly to their original publications.
+  </div>
+</body>
+</html>

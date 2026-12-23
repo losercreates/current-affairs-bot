@@ -8,6 +8,7 @@ import sys
 from datetime import date
 
 from app.config import get_settings
+from app.database.repositories.documents_repo import DailyDigestRepository, StudyNoteRepository
 from app.database.repositories.ingestion_repo import ArticleRepository
 from app.database.repositories.processing_repo import LLMUsageRepository, TopicRepository
 from app.database.session import (
@@ -15,6 +16,10 @@ from app.database.session import (
     create_session_factory,
     verify_database_connection,
 )
+from app.documents.generator import DailyDigestBuilder, StudyNotesGenerator
+from app.documents.pipeline import NotesPipeline
+from app.documents.storage import DocumentStorage
+from app.documents.validator import NotesValidator
 from app.ingestion.adapters import get_adapter
 from app.ingestion.fetchers.http_fetcher import HttpFetcher
 from app.ingestion.pipeline import IngestionPipeline
@@ -207,6 +212,113 @@ async def _llm_usage(target_date: date | None) -> int:
         await engine.dispose()
 
 
+async def _run_generate_notes(
+    *,
+    target_date: date,
+    force: bool,
+    render_pdf: bool,
+    verify: bool,
+) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    router = ModelRouter.from_settings(settings)
+    storage = DocumentStorage(settings.storage_dir)
+
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            usage_repo = LLMUsageRepository(session)
+            llm_client = OpenRouterClient(
+                settings=settings,
+                router=router,
+                usage_recorder=usage_repo.record_usage,
+            )
+            verify_enabled = verify and settings.verify_notes_enabled
+            validator = NotesValidator(
+                llm_client=llm_client if verify_enabled else None,
+                verify_enabled=verify_enabled,
+            )
+            generator = StudyNotesGenerator(llm_client=llm_client, validator=validator)
+            digest_builder = DailyDigestBuilder(brand_name="Current Affairs Brief")
+            pipeline = NotesPipeline(
+                session=session,
+                generator=generator,
+                digest_builder=digest_builder,
+                storage=storage,
+            )
+            result = await pipeline.run(
+                target_date=target_date,
+                force=force,
+                render_pdf=render_pdf,
+            )
+            print(result.model_dump_json(indent=2))
+            return 0 if result.error_message is None else 1
+    finally:
+        await engine.dispose()
+
+
+async def _run_render_pdf(*, target_date: date) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    storage = DocumentStorage(settings.storage_dir)
+
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            # No LLM calls are executed by render_pdf_from_stored_html
+            dummy_validator = NotesValidator(llm_client=None, verify_enabled=False)
+            dummy_client = OpenRouterClient(
+                settings=settings, router=ModelRouter.from_settings(settings)
+            )
+            pipeline = NotesPipeline(
+                session=session,
+                generator=StudyNotesGenerator(llm_client=dummy_client, validator=dummy_validator),
+                digest_builder=DailyDigestBuilder(brand_name="Current Affairs Brief"),
+                storage=storage,
+            )
+            result = await pipeline.render_pdf_from_stored_html(target_date=target_date)
+            print(result.model_dump_json(indent=2))
+            return 0 if result.error_message is None else 1
+    finally:
+        await engine.dispose()
+
+
+async def _digest_info(*, target_date: date) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            digest_repo = DailyDigestRepository(session)
+            note_repo = StudyNoteRepository(session)
+            digest = await digest_repo.get_by_date(target_date)
+            if digest is None:
+                print(f"No digest found for {target_date.isoformat()}")
+                return 0
+            print(f"Digest for {target_date.isoformat()} (v{digest.version})")
+            print(f"  Status:   {digest.status}")
+            print(f"  Topics:   {digest.topic_count} | Articles: {digest.article_count}")
+            print(f"  HTML:     {digest.html_path}")
+            print(f"  PDF:      {digest.pdf_path}")
+            if digest.pdf_sha256:
+                print(f"  SHA-256:  {digest.pdf_sha256}")
+            if digest.error_message:
+                print(f"  Error:    {digest.error_message}")
+            notes = await note_repo.list_current_for_date(target_date)
+            for item in digest.topic_index_json:
+                tid = item.get("topic_id")
+                note = notes.get(tid) if isinstance(tid, int) else None
+                status = note.validation_status if note else item.get("validation_status", "?")
+                ver = note.version if note else item.get("note_version", "?")
+                print(f"  - [{item.get('category')}] {item.get('title')} (v{ver}, {status})")
+        return 0
+    finally:
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.cli",
@@ -264,6 +376,36 @@ def main(argv: list[str] | None = None) -> int:
         "--date", type=date.fromisoformat, default=None, help="Optional IST date filter"
     )
 
+    notes_parser = subparsers.add_parser(
+        "generate-notes", help="Generate detailed briefing notes, HTML, and PDF for an IST date"
+    )
+    notes_parser.add_argument(
+        "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
+    )
+    notes_parser.add_argument(
+        "--force", action="store_true", help="Regenerate notes even if source hash matches"
+    )
+    notes_parser.add_argument(
+        "--no-pdf", action="store_true", help="Skip WeasyPrint PDF conversion (HTML only)"
+    )
+    notes_parser.add_argument(
+        "--no-verify", action="store_true", help="Skip Tier-2 LLM factual verification"
+    )
+
+    pdf_parser = subparsers.add_parser(
+        "render-pdf", help="Re-render PDF from stored HTML without calling LLMs"
+    )
+    pdf_parser.add_argument(
+        "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
+    )
+
+    info_parser = subparsers.add_parser(
+        "digest-info", help="Display daily digest status, paths, and note verification summary"
+    )
+    info_parser.add_argument(
+        "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
+    )
+
     args = parser.parse_args(argv)
     if args.command == "check-db":
         return asyncio.run(_check_db())
@@ -290,6 +432,19 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_list_topics(args.date))
     if args.command == "llm-usage":
         return asyncio.run(_llm_usage(args.date))
+    if args.command == "generate-notes":
+        return asyncio.run(
+            _run_generate_notes(
+                target_date=args.date,
+                force=args.force,
+                render_pdf=not args.no_pdf,
+                verify=not args.no_verify,
+            )
+        )
+    if args.command == "render-pdf":
+        return asyncio.run(_run_render_pdf(target_date=args.date))
+    if args.command == "digest-info":
+        return asyncio.run(_digest_info(target_date=args.date))
     return 1
 
 
