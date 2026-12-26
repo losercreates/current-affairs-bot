@@ -84,6 +84,18 @@ class ModelRouter:
                 route.fallback_models = [route.primary_model, *route.fallback_models]
                 route.primary_model = settings.llm_notes_verify_model
 
+        if settings.llm_mcq_gen_model and "mcq_generation" in parsed.tasks:
+            route = parsed.tasks["mcq_generation"]
+            if settings.llm_mcq_gen_model != route.primary_model:
+                route.fallback_models = [route.primary_model, *route.fallback_models]
+                route.primary_model = settings.llm_mcq_gen_model
+
+        if settings.llm_answer_verify_model and "answer_verification" in parsed.tasks:
+            route = parsed.tasks["answer_verification"]
+            if settings.llm_answer_verify_model != route.primary_model:
+                route.fallback_models = [route.primary_model, *route.fallback_models]
+                route.primary_model = settings.llm_answer_verify_model
+
         return cls(parsed)
 
     def get_route(self, task_type: str) -> TaskRoute:

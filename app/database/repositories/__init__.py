@@ -10,6 +10,12 @@ from app.database.repositories.processing_repo import (
     TopicRepository,
     TopicWriteSpec,
 )
+from app.database.repositories.quiz_repo import (
+    QuestionWriteSpec,
+    QuizAttemptRepository,
+    QuizRepository,
+    TelegramUserRepository,
+)
 from app.database.repositories.system_repo import ProcessingJobRepository, SourceRepository
 
 __all__ = [
@@ -19,8 +25,12 @@ __all__ = [
     "LLMUsageRepository",
     "LLMUsageSummaryRow",
     "ProcessingJobRepository",
+    "QuestionWriteSpec",
+    "QuizAttemptRepository",
+    "QuizRepository",
     "SourceRepository",
     "StudyNoteRepository",
+    "TelegramUserRepository",
     "TopicLinkSpec",
     "TopicRepository",
     "TopicWriteSpec",

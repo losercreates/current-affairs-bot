@@ -37,14 +37,28 @@ class LLMCallFailedError(LLMError):
     """Raised when all candidate models and retries fail."""
 
 
+_STRICT_SCHEMA_STRIP_KEYS = frozenset(
+    {"minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum", "description"}
+)
+
+
 def _make_strict_json_schema(node: Any) -> Any:
-    """Ensure every object in a JSON schema lists all properties in `required` for strict mode."""
+    """Ensure strict-mode compatibility across OpenAI and Gemini providers.
+
+    Marks all object properties required with `additionalProperties: false`, and strips
+    length/range/description constraints that bloat Gemini's serving grammar (Pydantic
+    still enforces every constraint locally on the returned JSON).
+    """
     if isinstance(node, list):
         return [_make_strict_json_schema(item) for item in node]
     if not isinstance(node, dict):
         return node
 
-    result = {k: _make_strict_json_schema(v) for k, v in node.items()}
+    result = {
+        k: _make_strict_json_schema(v)
+        for k, v in node.items()
+        if k not in _STRICT_SCHEMA_STRIP_KEYS
+    }
     if result.get("type") == "object" and isinstance(result.get("properties"), dict):
         result["additionalProperties"] = False
         result["required"] = list(result["properties"].keys())

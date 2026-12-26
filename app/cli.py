@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.database.repositories.documents_repo import DailyDigestRepository, StudyNoteRepository
 from app.database.repositories.ingestion_repo import ArticleRepository
 from app.database.repositories.processing_repo import LLMUsageRepository, TopicRepository
+from app.database.repositories.quiz_repo import QuizRepository, TelegramUserRepository
 from app.database.session import (
     create_engine_from_settings,
     create_session_factory,
@@ -31,6 +32,11 @@ from app.logging import configure_logging, get_logger
 from app.processing.classification import ArticleClassifier
 from app.processing.consolidation import TopicConsolidator, TopicPipeline
 from app.processing.taxonomy import TopicTaxonomyRegistry
+from app.quizzes.evaluator import OPTION_LABELS, QuizSessionService, format_question_prompt
+from app.quizzes.generator import QuizGenerator
+from app.quizzes.pipeline import QuizOverwriteBlockedError, QuizPipeline
+from app.quizzes.revision import RevisionService
+from app.quizzes.validator import QuizAnswerVerifier
 
 
 async def _check_db() -> int:
@@ -319,6 +325,281 @@ async def _digest_info(*, target_date: date) -> int:
         await engine.dispose()
 
 
+def _parse_option_choice(raw: str) -> int | None:
+    cleaned = raw.strip().upper()
+    mapping = {"A": 0, "B": 1, "C": 2, "D": 3, "1": 0, "2": 1, "3": 2, "4": 3}
+    return mapping.get(cleaned)
+
+
+async def _run_generate_quiz(
+    *,
+    target_date: date,
+    target_count: int | None,
+    force: bool,
+    discard_attempts: bool,
+    verify: bool,
+) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    router = ModelRouter.from_settings(settings)
+
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            usage_repo = LLMUsageRepository(session)
+            llm_client = OpenRouterClient(
+                settings=settings,
+                router=router,
+                usage_recorder=usage_repo.record_usage,
+            )
+            verify_enabled = verify and settings.verify_quiz_enabled
+            verifier = QuizAnswerVerifier(
+                llm_client=llm_client if verify_enabled else None,
+                verify_enabled=verify_enabled,
+            )
+            generator = QuizGenerator(llm_client=llm_client, verifier=verifier)
+            pipeline = QuizPipeline(
+                session=session,
+                generator=generator,
+                default_target_count=settings.quiz_target_count,
+                min_questions=settings.quiz_min_questions,
+            )
+            try:
+                result = await pipeline.run(
+                    target_date=target_date,
+                    target_count=target_count,
+                    force=force,
+                    discard_attempts=discard_attempts,
+                )
+            except QuizOverwriteBlockedError as exc:
+                print(str(exc), file=sys.stderr)
+                return 2
+            print(result.model_dump_json(indent=2))
+            return 0 if result.quiz_status in ("ready", "verified", "generated") else 1
+    finally:
+        await engine.dispose()
+
+
+async def _quiz_info(*, target_date: date, show_answers: bool) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            repo = QuizRepository(session)
+            quiz = await repo.get_by_date(target_date, include_questions=True)
+            if quiz is None:
+                print(f"No quiz found for {target_date.isoformat()}")
+                return 0
+            print(f"{quiz.title} (id={quiz.id})")
+            print(f"  Status:    {quiz.status}")
+            print(f"  Questions: {quiz.question_count} | Prompt: {quiz.prompt_version}")
+            if quiz.error_message:
+                print(f"  Note:      {quiz.error_message}")
+            type_counts: dict[str, int] = {}
+            diff_counts: dict[str, int] = {}
+            for q in quiz.questions:
+                type_counts[q.question_type] = type_counts.get(q.question_type, 0) + 1
+                diff_counts[q.difficulty] = diff_counts.get(q.difficulty, 0) + 1
+            print(f"  Types:     {dict(sorted(type_counts.items()))}")
+            print(f"  Diff:      {dict(sorted(diff_counts.items()))}")
+            for q in quiz.questions:
+                print(
+                    f"\n  Q{q.question_order}. [{q.question_type} | {q.difficulty} | "
+                    f"{q.verification_status}] {q.question_text}"
+                )
+                if show_answers:
+                    ans = OPTION_LABELS[q.correct_option_index]
+                    print(f"      Answer: {ans}) {q.options_json[q.correct_option_index]}")
+                    print(f"      Verify: {q.verification_notes}")
+        return 0
+    finally:
+        await engine.dispose()
+
+
+async def _take_quiz(*, target_date: date, force_new: bool) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            user_repo = TelegramUserRepository(session)
+            user = await user_repo.get_or_create_local_cli_user()
+            svc = QuizSessionService(session)
+            try:
+                attempt, resumed = await svc.start_or_resume_attempt(
+                    target_date=target_date,
+                    user_id=user.id,
+                    force_new=force_new,
+                )
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+
+            if resumed:
+                print(
+                    f"Resuming attempt #{attempt.attempt_number} for {target_date.isoformat()} "
+                    f"({attempt.correct_count} correct so far)."
+                )
+            else:
+                print(
+                    f"Starting attempt #{attempt.attempt_number} for {target_date.isoformat()} "
+                    f"({attempt.total_questions} questions). Enter A-D (or 1-4), or 'q' to quit."
+                )
+
+            while True:
+                question, pos, total = await svc.get_next_question(attempt)
+                if question is None:
+                    break
+                print("\n" + "=" * 72)
+                print(format_question_prompt(question, number=pos, total=total))
+                print("=" * 72)
+                while True:
+                    try:
+                        raw = input("Your answer (A-D / 1-4, or q to pause): ")
+                    except (EOFError, KeyboardInterrupt):
+                        print("\nPaused. Progress is saved; re-run `take-quiz` to resume.")
+                        return 0
+                    if raw.strip().lower() in ("q", "quit", "exit"):
+                        print("Paused. Progress is saved; re-run `take-quiz` to resume.")
+                        return 0
+                    choice = _parse_option_choice(raw)
+                    if choice is not None:
+                        break
+                    print("Please enter A, B, C, D (or 1-4), or q to pause.")
+
+                res = await svc.submit_answer(
+                    attempt_id=attempt.id,
+                    question_id=question.id,
+                    selected_option_index=choice,
+                )
+                ans_label = OPTION_LABELS[res.correct_option_index]
+                if res.is_correct:
+                    print(f"\nCorrect! ({ans_label}) {res.correct_option_text}")
+                else:
+                    print(f"\nIncorrect. Correct answer: {ans_label}) {res.correct_option_text}")
+                    if res.distractor_explanation:
+                        print(f"Why your choice was wrong: {res.distractor_explanation}")
+                print(f"Explanation: {res.explanation}")
+                for ev in question.source_evidence_json:
+                    title = ev.get("title") or f"Article #{ev.get('article_id')}"
+                    url = ev.get("url") or ""
+                    print(f"Source: {title} {url}".strip())
+
+                if res.attempt_completed:
+                    print(
+                        f"\nQuiz complete! Final score: {res.correct_count}/{res.total_questions} "
+                        f"({res.percentage:.1f}%). Run `quiz-review --date "
+                        f"{target_date.isoformat()}` to review mistakes."
+                    )
+                    return 0
+        return 0
+    finally:
+        await engine.dispose()
+
+
+async def _quiz_score(*, target_date: date | None) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            user = await TelegramUserRepository(session).get_or_create_local_cli_user()
+            summary = await RevisionService(session).get_attempt_summary(
+                user_id=user.id, target_date=target_date
+            )
+            if summary is None:
+                print("No quiz attempts found.")
+                return 0
+            print(
+                f"Quiz {summary.target_date.isoformat()} — Attempt #{summary.attempt_number} "
+                f"[{summary.status}]"
+            )
+            print(
+                f"  Score: {summary.correct_count}/{summary.total_questions} "
+                f"({summary.percentage:.1f}%) | Answered: {summary.answered_count}"
+            )
+            if summary.accuracy_by_type:
+                print(f"  By type:       {summary.accuracy_by_type}")
+            if summary.accuracy_by_difficulty:
+                print(f"  By difficulty: {summary.accuracy_by_difficulty}")
+        return 0
+    finally:
+        await engine.dispose()
+
+
+async def _quiz_review(*, target_date: date | None) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            user = await TelegramUserRepository(session).get_or_create_local_cli_user()
+            items = await RevisionService(session).get_incorrect_review(
+                user_id=user.id, target_date=target_date
+            )
+            if not items:
+                print("No incorrect answers found to review.")
+                return 0
+            print(f"Incorrect answers to review: {len(items)}")
+            for item in items:
+                print(
+                    f"\n[{item.target_date.isoformat()} #{item.attempt_number} | "
+                    f"Q{item.question_order} | {item.question_type}] {item.question_text}"
+                )
+                print(
+                    f"  Your choice: {item.selected_option_label}) "
+                    f"{item.options_json[item.selected_option_index]}"
+                )
+                print(
+                    f"  Correct:     {item.correct_option_label}) "
+                    f"{item.options_json[item.correct_option_index]}"
+                )
+                if item.distractor_explanation:
+                    print(f"  Note:        {item.distractor_explanation}")
+                print(f"  Explanation: {item.explanation}")
+                for ev in item.source_evidence:
+                    title = ev.get("title") or f"Article #{ev.get('article_id')}"
+                    url = ev.get("url") or ""
+                    print(f"  Source:      {title} {url}".strip())
+        return 0
+    finally:
+        await engine.dispose()
+
+
+async def _quiz_history(*, limit: int) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            user = await TelegramUserRepository(session).get_or_create_local_cli_user()
+            attempts = await RevisionService(session).list_history(user_id=user.id, limit=limit)
+            if not attempts:
+                print("No quiz history found.")
+                return 0
+            print(f"Quiz attempt history ({len(attempts)}):")
+            for att in attempts:
+                pct = (
+                    (att.correct_count / att.total_questions * 100.0)
+                    if att.total_questions
+                    else 0.0
+                )
+                print(
+                    f"  {att.quiz.target_date.isoformat()} | #{att.attempt_number:<2} | "
+                    f"{att.status:11s} | {att.correct_count}/{att.total_questions} ({pct:5.1f}%)"
+                )
+        return 0
+    finally:
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.cli",
@@ -406,6 +687,66 @@ def main(argv: list[str] | None = None) -> int:
         "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
     )
 
+    gen_quiz_parser = subparsers.add_parser(
+        "generate-quiz", help="Generate and blind-verify daily MCQs for an IST date"
+    )
+    gen_quiz_parser.add_argument(
+        "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
+    )
+    gen_quiz_parser.add_argument(
+        "--count", type=int, default=None, help="Target MCQ count (default from config)"
+    )
+    gen_quiz_parser.add_argument(
+        "--force", action="store_true", help="Regenerate quiz even if a ready quiz already exists"
+    )
+    gen_quiz_parser.add_argument(
+        "--discard-attempts",
+        action="store_true",
+        help="Allow --force to delete existing quiz attempts and responses",
+    )
+    gen_quiz_parser.add_argument(
+        "--no-verify", action="store_true", help="Skip Tier-2 blind-solve verification"
+    )
+
+    quiz_info_parser = subparsers.add_parser(
+        "quiz-info", help="Show quiz metadata, type/difficulty breakdown, and question list"
+    )
+    quiz_info_parser.add_argument(
+        "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
+    )
+    quiz_info_parser.add_argument(
+        "--show-answers", action="store_true", help="Reveal verified answer keys (spoilers)"
+    )
+
+    take_quiz_parser = subparsers.add_parser(
+        "take-quiz", help="Interactively take or resume a daily quiz in the terminal"
+    )
+    take_quiz_parser.add_argument(
+        "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
+    )
+    take_quiz_parser.add_argument(
+        "--new", action="store_true", help="Start a fresh attempt instead of resuming"
+    )
+
+    score_parser = subparsers.add_parser(
+        "quiz-score", help="Show latest quiz score and accuracy breakdown"
+    )
+    score_parser.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="Optional IST date filter"
+    )
+
+    review_parser = subparsers.add_parser(
+        "quiz-review", help="Review incorrectly answered questions with explanations and sources"
+    )
+    review_parser.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="Optional IST date filter"
+    )
+
+    history_parser = subparsers.add_parser(
+        "quiz-history", help="Display past quiz attempts across dates"
+    )
+    history_parser.add_argument("--limit", type=int, default=20, help="Maximum attempts to display")
+
     args = parser.parse_args(argv)
     if args.command == "check-db":
         return asyncio.run(_check_db())
@@ -445,6 +786,26 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_run_render_pdf(target_date=args.date))
     if args.command == "digest-info":
         return asyncio.run(_digest_info(target_date=args.date))
+    if args.command == "generate-quiz":
+        return asyncio.run(
+            _run_generate_quiz(
+                target_date=args.date,
+                target_count=args.count,
+                force=args.force,
+                discard_attempts=args.discard_attempts,
+                verify=not args.no_verify,
+            )
+        )
+    if args.command == "quiz-info":
+        return asyncio.run(_quiz_info(target_date=args.date, show_answers=args.show_answers))
+    if args.command == "take-quiz":
+        return asyncio.run(_take_quiz(target_date=args.date, force_new=args.new))
+    if args.command == "quiz-score":
+        return asyncio.run(_quiz_score(target_date=args.date))
+    if args.command == "quiz-review":
+        return asyncio.run(_quiz_review(target_date=args.date))
+    if args.command == "quiz-history":
+        return asyncio.run(_quiz_history(limit=args.limit))
     return 1
 
 

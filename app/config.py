@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     llm_notes_model: str | None = None
     llm_notes_verify_model: str | None = None
     verify_notes_enabled: bool = True
+    llm_mcq_gen_model: str | None = None
+    llm_answer_verify_model: str | None = None
+    verify_quiz_enabled: bool = True
+    quiz_target_count: int = Field(default=18, ge=1, le=30)
+    quiz_min_questions: int = Field(default=12, ge=1, le=30)
 
     @field_validator("telegram_allowed_chat_id", mode="before")
     @classmethod
