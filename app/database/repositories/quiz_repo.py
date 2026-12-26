@@ -69,6 +69,62 @@ class TelegramUserRepository(BaseRepository[TelegramUser]):
         await self.flush()
         return user
 
+    async def get_active_user(self) -> TelegramUser | None:
+        """Return the active real Telegram user, excluding the inactive local CLI sentinel."""
+        stmt = (
+            select(TelegramUser)
+            .where(
+                TelegramUser.is_active.is_(True),
+                TelegramUser.telegram_user_id > 0,
+            )
+            .order_by(TelegramUser.registered_at.asc(), TelegramUser.id.asc())
+            .limit(1)
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_active_by_chat_id(self, chat_id: int) -> TelegramUser | None:
+        """Return the active real Telegram user matching `chat_id`."""
+        stmt = select(TelegramUser).where(
+            TelegramUser.telegram_chat_id == chat_id,
+            TelegramUser.is_active.is_(True),
+            TelegramUser.telegram_user_id > 0,
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def register_or_update_user(
+        self,
+        *,
+        telegram_user_id: int,
+        telegram_chat_id: int,
+        username: str | None,
+        first_name: str | None,
+    ) -> tuple[TelegramUser, bool]:
+        """Register a real private Telegram user or refresh profile fields."""
+        if telegram_user_id <= 0 or telegram_chat_id <= 0:
+            raise ValueError("Real Telegram user and chat IDs must be positive integers")
+
+        existing = await self.get_by_telegram_user_id(telegram_user_id)
+        if existing is not None:
+            existing.telegram_chat_id = telegram_chat_id
+            existing.username = username
+            existing.first_name = first_name
+            existing.is_active = True
+            await self.flush()
+            return existing, False
+
+        user = TelegramUser(
+            telegram_user_id=telegram_user_id,
+            telegram_chat_id=telegram_chat_id,
+            username=username,
+            first_name=first_name,
+            is_active=True,
+        )
+        self.add(user)
+        await self.flush()
+        return user, True
+
 
 class QuizRepository(BaseRepository[Quiz]):
     """Persistence operations for daily `quizzes` and `questions` rows."""

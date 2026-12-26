@@ -12,6 +12,13 @@ def test_redact_string_scrubs_url_credentials() -> None:
     assert "127.0.0.1:5432/upsc" in redacted
 
 
+def test_redact_string_scrubs_telegram_bot_token() -> None:
+    raw = "POST https://api.telegram.org/bot123456789:AAHfake_token_value_1234567890/getUpdates"
+    redacted = redact_string(raw)
+    assert "AAHfake_token_value_1234567890" not in redacted
+    assert "bot***REDACTED***/getUpdates" in redacted
+
+
 def test_redact_secrets_processor_scrubs_sensitive_keys() -> None:
     event = {
         "event": "config_loaded",

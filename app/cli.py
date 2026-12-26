@@ -8,6 +8,7 @@ import sys
 from datetime import date
 
 from app.config import get_settings
+from app.database.repositories.delivery_repo import DeliveryRepository
 from app.database.repositories.documents_repo import DailyDigestRepository, StudyNoteRepository
 from app.database.repositories.ingestion_repo import ArticleRepository
 from app.database.repositories.processing_repo import LLMUsageRepository, TopicRepository
@@ -37,6 +38,8 @@ from app.quizzes.generator import QuizGenerator
 from app.quizzes.pipeline import QuizOverwriteBlockedError, QuizPipeline
 from app.quizzes.revision import RevisionService
 from app.quizzes.validator import QuizAnswerVerifier
+from app.telegram.bot import _require_bot_token, run_bot_polling
+from app.telegram.delivery import TelegramDeliveryService
 
 
 async def _check_db() -> int:
@@ -600,6 +603,84 @@ async def _quiz_history(*, limit: int) -> int:
         await engine.dispose()
 
 
+def _run_bot() -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    run_bot_polling(settings)
+    return 0
+
+
+async def _send_morning(*, target_date: date, force: bool) -> int:
+    from telegram import Bot
+
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    token = _require_bot_token(settings)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with Bot(token=token) as bot:
+            svc = TelegramDeliveryService(
+                bot=bot,
+                session_factory=session_factory,
+                storage=DocumentStorage(settings.storage_dir),
+            )
+            outcome = await svc.send_morning_digest(target_date=target_date, force=force)
+        print(outcome)
+        return 0 if outcome.status in ("sent", "skipped_duplicate") else 1
+    finally:
+        await engine.dispose()
+
+
+async def _send_evening(*, target_date: date, force: bool) -> int:
+    from telegram import Bot
+
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    token = _require_bot_token(settings)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with Bot(token=token) as bot:
+            svc = TelegramDeliveryService(
+                bot=bot,
+                session_factory=session_factory,
+                storage=DocumentStorage(settings.storage_dir),
+            )
+            outcome = await svc.send_evening_quiz(target_date=target_date, force=force)
+        print(outcome)
+        return 0 if outcome.status in ("sent", "skipped_duplicate") else 1
+    finally:
+        await engine.dispose()
+
+
+async def _telegram_status() -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            user = await TelegramUserRepository(session).get_active_user()
+            if user is None:
+                print("Registered active Telegram user: none (run `run-bot` and send /start)")
+            else:
+                print(
+                    f"Registered active Telegram user: chat_id={user.telegram_chat_id} "
+                    f"username={user.username!r} active={user.is_active}"
+                )
+            deliveries = await DeliveryRepository(session).list_recent(limit=15)
+            print(f"Recent deliveries ({len(deliveries)}):")
+            for d in deliveries:
+                print(
+                    f"  {d.target_date.isoformat()} | {d.delivery_type:14s} | "
+                    f"{d.status:8s} | attempts={d.attempts} | msg_id={d.telegram_message_id}"
+                )
+        return 0
+    finally:
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.cli",
@@ -747,6 +828,32 @@ def main(argv: list[str] | None = None) -> int:
     )
     history_parser.add_argument("--limit", type=int, default=20, help="Maximum attempts to display")
 
+    subparsers.add_parser("run-bot", help="Start the Telegram bot in long-polling mode")
+
+    morning_parser = subparsers.add_parser(
+        "send-morning", help="Send the morning PDF briefing via Telegram"
+    )
+    morning_parser.add_argument(
+        "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
+    )
+    morning_parser.add_argument(
+        "--force", action="store_true", help="Resend even if already marked sent"
+    )
+
+    evening_parser = subparsers.add_parser(
+        "send-evening", help="Send the evening interactive quiz via Telegram"
+    )
+    evening_parser.add_argument(
+        "--date", type=date.fromisoformat, required=True, help="Target IST date (YYYY-MM-DD)"
+    )
+    evening_parser.add_argument(
+        "--force", action="store_true", help="Resend even if already marked sent"
+    )
+
+    subparsers.add_parser(
+        "telegram-status", help="Show active Telegram registration and recent deliveries"
+    )
+
     args = parser.parse_args(argv)
     if args.command == "check-db":
         return asyncio.run(_check_db())
@@ -806,6 +913,14 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_quiz_review(target_date=args.date))
     if args.command == "quiz-history":
         return asyncio.run(_quiz_history(limit=args.limit))
+    if args.command == "run-bot":
+        return _run_bot()
+    if args.command == "send-morning":
+        return asyncio.run(_send_morning(target_date=args.date, force=args.force))
+    if args.command == "send-evening":
+        return asyncio.run(_send_evening(target_date=args.date, force=args.force))
+    if args.command == "telegram-status":
+        return asyncio.run(_telegram_status())
     return 1
 
 

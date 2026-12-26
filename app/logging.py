@@ -21,12 +21,14 @@ _SENSITIVE_KEY_TOKENS = (
     "database_url",
 )
 _URL_CREDENTIALS_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^:/@\s]+):([^@\s]+)@")
+_TELEGRAM_BOT_TOKEN_RE = re.compile(r"(bot)\d+:[A-Za-z0-9_-]{20,}")
 _REDACTED = "***REDACTED***"
 
 
 def redact_string(value: str) -> str:
-    """Scrub embedded URL credentials from strings."""
-    return _URL_CREDENTIALS_RE.sub(r"\1***:***@", value)
+    """Scrub embedded URL credentials and Telegram bot tokens from strings."""
+    scrubbed = _URL_CREDENTIALS_RE.sub(r"\1***:***@", value)
+    return _TELEGRAM_BOT_TOKEN_RE.sub(r"\1***REDACTED***", scrubbed)
 
 
 def _redact_value(key: str, value: Any) -> Any:
