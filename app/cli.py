@@ -13,6 +13,7 @@ from app.database.repositories.documents_repo import DailyDigestRepository, Stud
 from app.database.repositories.ingestion_repo import ArticleRepository
 from app.database.repositories.processing_repo import LLMUsageRepository, TopicRepository
 from app.database.repositories.quiz_repo import QuizRepository, TelegramUserRepository
+from app.database.repositories.system_repo import ProcessingJobRepository
 from app.database.session import (
     create_engine_from_settings,
     create_session_factory,
@@ -38,7 +39,9 @@ from app.quizzes.generator import QuizGenerator
 from app.quizzes.pipeline import QuizOverwriteBlockedError, QuizPipeline
 from app.quizzes.revision import RevisionService
 from app.quizzes.validator import QuizAnswerVerifier
-from app.telegram.bot import _require_bot_token, run_bot_polling
+from app.scheduler.scheduler import run_scheduler_only
+from app.services.daily_pipeline import DailyPipelineService
+from app.telegram.bot import _require_bot_token, run_bot_and_scheduler, run_bot_polling
 from app.telegram.delivery import TelegramDeliveryService
 
 
@@ -681,6 +684,74 @@ async def _telegram_status() -> int:
         await engine.dispose()
 
 
+def _run_all() -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    run_bot_and_scheduler(settings)
+    return 0
+
+
+def _run_scheduler() -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    run_scheduler_only(settings)
+    return 0
+
+
+async def _run_morning_cycle(*, target_date: date | None, deliver: bool, force: bool) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        svc = DailyPipelineService(settings=settings, session_factory=session_factory)
+        result = await svc.run_morning_cycle(target_date=target_date, deliver=deliver, force=force)
+        print(result.model_dump_json(indent=2))
+        return 0 if result.status in ("completed", "no_content", "partial") else 1
+    finally:
+        await engine.dispose()
+
+
+async def _run_evening_cycle(*, target_date: date | None, force: bool) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        svc = DailyPipelineService(settings=settings, session_factory=session_factory)
+        result = await svc.run_evening_cycle(target_date=target_date, force=force)
+        print(result.model_dump_json(indent=2))
+        return 0 if result.status in ("sent", "skipped_duplicate") else 1
+    finally:
+        await engine.dispose()
+
+
+async def _job_status(*, target_date: date | None, limit: int) -> int:
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        async with session_factory() as session:
+            repo = ProcessingJobRepository(session)
+            jobs = (
+                await repo.list_by_date(target_date)
+                if target_date is not None
+                else await repo.list_recent(limit=limit)
+            )
+            scope = target_date.isoformat() if target_date else f"latest {limit}"
+            print(f"Processing jobs ({scope}): {len(jobs)}")
+            for job in jobs:
+                err = f" | err={job.error_message[:80]}" if job.error_message else ""
+                print(
+                    f"  {job.target_date.isoformat()} | {job.stage:16s} | "
+                    f"{job.status:9s} | retries={job.retry_count}{err}"
+                )
+        return 0
+    finally:
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.cli",
@@ -854,6 +925,43 @@ def main(argv: list[str] | None = None) -> int:
         "telegram-status", help="Show active Telegram registration and recent deliveries"
     )
 
+    subparsers.add_parser(
+        "run-all", help="Run Telegram bot polling and APScheduler cron jobs together"
+    )
+    subparsers.add_parser("run-scheduler", help="Run APScheduler cron jobs without bot polling")
+
+    morning_cycle_parser = subparsers.add_parser(
+        "run-morning",
+        help="Run the full morning/noon pipeline cycle (ingest -> notes/PDF -> quiz -> deliver)",
+    )
+    morning_cycle_parser.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="Optional IST date (YYYY-MM-DD)"
+    )
+    morning_cycle_parser.add_argument(
+        "--no-deliver", action="store_true", help="Skip Telegram delivery and failure alerts"
+    )
+    morning_cycle_parser.add_argument(
+        "--force", action="store_true", help="Force re-run cached stages"
+    )
+
+    evening_cycle_parser = subparsers.add_parser(
+        "run-evening", help="Run the evening zero-LLM quiz delivery cycle"
+    )
+    evening_cycle_parser.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="Optional IST date (YYYY-MM-DD)"
+    )
+    evening_cycle_parser.add_argument(
+        "--force", action="store_true", help="Resend even if already marked sent"
+    )
+
+    job_status_parser = subparsers.add_parser(
+        "job-status", help="Display processing_jobs stage execution history"
+    )
+    job_status_parser.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="Optional IST date filter"
+    )
+    job_status_parser.add_argument("--limit", type=int, default=30, help="Max rows without --date")
+
     args = parser.parse_args(argv)
     if args.command == "check-db":
         return asyncio.run(_check_db())
@@ -921,6 +1029,18 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_send_evening(target_date=args.date, force=args.force))
     if args.command == "telegram-status":
         return asyncio.run(_telegram_status())
+    if args.command == "run-all":
+        return _run_all()
+    if args.command == "run-scheduler":
+        return _run_scheduler()
+    if args.command == "run-morning":
+        return asyncio.run(
+            _run_morning_cycle(target_date=args.date, deliver=not args.no_deliver, force=args.force)
+        )
+    if args.command == "run-evening":
+        return asyncio.run(_run_evening_cycle(target_date=args.date, force=args.force))
+    if args.command == "job-status":
+        return asyncio.run(_job_status(target_date=args.date, limit=args.limit))
     return 1
 
 

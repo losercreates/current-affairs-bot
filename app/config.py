@@ -41,8 +41,14 @@ class Settings(BaseSettings):
 
     # Scheduling & Timezone
     timezone: str = "Asia/Kolkata"
-    morning_delivery_time: str = "07:00"
+    morning_delivery_time: str = "12:00"
     evening_delivery_time: str = "19:00"
+    scheduler_enabled: bool = True
+    morning_pipeline_lead_minutes: int = Field(default=15, ge=0, le=120)
+    scheduler_misfire_grace_seconds: int = Field(default=3600, ge=60, le=21600)
+    scheduler_stage_max_attempts: int = Field(default=2, ge=1, le=4)
+    scheduler_retry_backoff_seconds: float = Field(default=10.0, ge=0.0, le=120.0)
+    scheduler_catch_up_on_start: bool = False
 
     # External Integrations (used in later phases)
     openrouter_api_key: SecretStr | None = None

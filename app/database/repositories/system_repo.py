@@ -113,3 +113,27 @@ class ProcessingJobRepository(BaseRepository[ProcessingJob]):
             job.error_message = error_message
         await self.flush()
         return job
+
+    async def list_by_date(self, target_date: date) -> list[ProcessingJob]:
+        """List all pipeline stage job records for an IST date."""
+        stmt = (
+            select(ProcessingJob)
+            .where(ProcessingJob.target_date == target_date)
+            .order_by(ProcessingJob.id.asc())
+        )
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def list_recent(self, *, limit: int = 30) -> list[ProcessingJob]:
+        """List recent pipeline stage records newest first."""
+        stmt = (
+            select(ProcessingJob)
+            .order_by(
+                ProcessingJob.target_date.desc(),
+                ProcessingJob.updated_at.desc(),
+                ProcessingJob.id.desc(),
+            )
+            .limit(limit)
+        )
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
