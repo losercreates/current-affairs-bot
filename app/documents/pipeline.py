@@ -38,6 +38,7 @@ class NotesRunResult(BaseModel):
     html_path: str | None = None
     pdf_path: str | None = None
     pdf_sha256: str | None = None
+    pdf_reused_cache: bool = False
     error_message: str | None = None
 
 
@@ -143,6 +144,25 @@ class NotesPipeline:
         await self._mark_stage(target_date, JobStage.GENERATE_NOTES, JobStatus.COMPLETED)
 
         existing_digest = await self._digest_repo.get_by_date(target_date)
+        if (
+            not force
+            and result.notes_generated_llm == 0
+            and existing_digest is not None
+            and existing_digest.status == "pdf_ready"
+            and existing_digest.html_path
+            and existing_digest.pdf_path
+            and self._storage.resolve_relative(existing_digest.html_path).is_file()
+            and self._storage.resolve_relative(existing_digest.pdf_path).is_file()
+        ):
+            result.digest_version = existing_digest.version
+            result.digest_status = existing_digest.status
+            result.html_path = existing_digest.html_path
+            result.pdf_path = existing_digest.pdf_path
+            result.pdf_sha256 = existing_digest.pdf_sha256
+            result.pdf_reused_cache = True
+            logger.info("notes_pipeline_cache_hit", **result.model_dump(mode="json"))
+            return result
+
         next_version = (
             (existing_digest.version + 1)
             if (existing_digest is not None and (result.notes_generated_llm > 0 or force))

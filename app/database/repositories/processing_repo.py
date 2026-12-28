@@ -1,4 +1,4 @@
-"""Repositories for UPSC topics, article-topic links, and LLM usage logs."""
+"""Repositories for current-affairs topics, article-topic links, and LLM usage logs."""
 
 from __future__ import annotations
 
@@ -161,7 +161,13 @@ class LLMUsageRepository(BaseRepository[LLMUsageLog]):
         await self.flush()
         return row
 
-    async def summarize_usage(self, target_date: date | None = None) -> list[LLMUsageSummaryRow]:
+    async def summarize_usage(
+        self,
+        target_date: date | None = None,
+        *,
+        since_date: date | None = None,
+        until_date: date | None = None,
+    ) -> list[LLMUsageSummaryRow]:
         """Aggregate LLM token counts and costs grouped by task, model, and prompt."""
         stmt = select(
             LLMUsageLog.task_type,
@@ -177,6 +183,10 @@ class LLMUsageRepository(BaseRepository[LLMUsageLog]):
         )
         if target_date is not None:
             stmt = stmt.where(LLMUsageLog.target_date == target_date)
+        if since_date is not None:
+            stmt = stmt.where(LLMUsageLog.target_date >= since_date)
+        if until_date is not None:
+            stmt = stmt.where(LLMUsageLog.target_date <= until_date)
 
         stmt = stmt.group_by(
             LLMUsageLog.task_type,

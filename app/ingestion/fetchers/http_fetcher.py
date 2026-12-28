@@ -55,7 +55,7 @@ class HttpFetcher:
         allowed_hosts: set[str] | frozenset[str],
         timeout_seconds: float = 20.0,
         max_response_bytes: int = 10_485_760,
-        user_agent: str = "UPSCStudySystem/0.1 (+personal-study-pipeline)",
+        user_agent: str = "CurrentAffairsBrief/0.1 (+personal-digest)",
         request_delay_seconds: float = 1.5,
         max_retries: int = 3,
         max_redirects: int = 5,

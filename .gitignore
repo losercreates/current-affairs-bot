@@ -28,7 +28,8 @@ storage/documents/*
 storage/logs/*
 !storage/logs/.gitkeep
 
-# Generated files & local DB state
+# Generated files, backups & local DB state
 *.log
 *.pdf
 pgdata/
+backups/

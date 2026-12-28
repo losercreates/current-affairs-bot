@@ -89,7 +89,15 @@ def configure_logging(log_level: str = "INFO", log_format: str = "console") -> N
     root_logger.setLevel(level)
 
     # Quiet noisy third-party loggers while preserving warnings/errors
-    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+    for noisy in (
+        "uvicorn.access",
+        "fontTools",
+        "fontTools.subset",
+        "fontTools.varLib",
+        "weasyprint",
+        "weasyprint.progress",
+    ):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
     structlog.configure(
         processors=[

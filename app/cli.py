@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from app.config import get_settings
 from app.database.repositories.delivery_repo import DeliveryRepository
@@ -39,8 +39,13 @@ from app.quizzes.generator import QuizGenerator
 from app.quizzes.pipeline import QuizOverwriteBlockedError, QuizPipeline
 from app.quizzes.revision import RevisionService
 from app.quizzes.validator import QuizAnswerVerifier
-from app.scheduler.scheduler import run_scheduler_only
+from app.scheduler.scheduler import compute_morning_run_time, run_scheduler_only
 from app.services.daily_pipeline import DailyPipelineService
+from app.services.maintenance import (
+    cleanup_old_raw_html,
+    compute_storage_stats,
+    format_bytes,
+)
 from app.telegram.bot import _require_bot_token, run_bot_and_scheduler, run_bot_polling
 from app.telegram.delivery import TelegramDeliveryService
 
@@ -198,27 +203,54 @@ async def _list_topics(target_date: date) -> int:
         await engine.dispose()
 
 
-async def _llm_usage(target_date: date | None) -> int:
+async def _llm_usage(target_date: date | None, days: int | None) -> int:
     settings = get_settings()
     configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    since_date: date | None = None
+    if target_date is None and days is not None:
+        today_ist = datetime.now(settings.zoneinfo).date()
+        since_date = today_ist - timedelta(days=max(days - 1, 0))
+
     engine = create_engine_from_settings(settings)
     session_factory = create_session_factory(engine)
     try:
         async with session_factory() as session:
             repo = LLMUsageRepository(session)
-            rows = await repo.summarize_usage(target_date=target_date)
-            scope = target_date.isoformat() if target_date else "ALL DATES"
+            rows = await repo.summarize_usage(target_date=target_date, since_date=since_date)
+            if target_date is not None:
+                scope = target_date.isoformat()
+            elif since_date is not None:
+                scope = f"last {days} day(s), since {since_date.isoformat()}"
+            else:
+                scope = "ALL DATES"
             print(f"LLM usage summary ({scope}):")
             if not rows:
                 print("  No LLM usage logged yet.")
                 return 0
+            tot_calls = 0
+            tot_ok = 0
+            tot_in = 0
+            tot_out = 0
+            tot_usd = 0.0
             for r in rows:
+                tot_calls += r.total_calls
+                tot_ok += r.successful_calls
+                tot_in += r.input_tokens
+                tot_out += r.output_tokens
+                tot_usd += float(r.estimated_cost_usd)
                 print(
-                    f"  {r.task_type:20s} | {r.model_name:32s} | {r.prompt_version:18s} | "
+                    f"  {r.task_type:20s} | {r.model_name:32s} | {r.prompt_version:21s} | "
                     f"calls={r.successful_calls}/{r.total_calls} | "
                     f"in={r.input_tokens} out={r.output_tokens} | "
                     f"usd=${r.estimated_cost_usd:.6f}"
                 )
+            print("-" * 124)
+            print(
+                f"  {'TOTAL':20s} | {'':32s} | {'':21s} | "
+                f"calls={tot_ok}/{tot_calls} | "
+                f"in={tot_in} out={tot_out} | "
+                f"usd=${tot_usd:.6f}"
+            )
         return 0
     finally:
         await engine.dispose()
@@ -752,6 +784,132 @@ async def _job_status(*, target_date: date | None, limit: int) -> int:
         await engine.dispose()
 
 
+def _cleanup_storage(*, retention_days: int, apply: bool) -> int:
+    from pathlib import Path
+
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    stats = compute_storage_stats(settings.storage_dir, backups_dir=Path("./backups"))
+    print("Storage usage:")
+    for bucket in stats:
+        print(
+            f"  {bucket.name:12s} | {bucket.file_count:5d} files | "
+            f"{format_bytes(bucket.total_bytes):>10s} | {bucket.path}"
+        )
+
+    res = cleanup_old_raw_html(
+        settings.storage_dir,
+        retention_days=retention_days,
+        apply=apply,
+    )
+    mode = "DRY-RUN" if res.dry_run else "APPLIED"
+    print(
+        f"\nRaw HTML cleanup [{mode}] (retention={res.retention_days}d): "
+        f"candidates={len(res.candidates)}, deleted={res.deleted_count}, "
+        f"bytes={format_bytes(res.reclaimed_bytes)}"
+    )
+    for path in res.candidates[:20]:
+        print(f"  - {path}")
+    if len(res.candidates) > 20:
+        print(f"  ... and {len(res.candidates) - 20} more")
+    if res.dry_run and res.candidates:
+        print("Re-run with --apply to delete the candidate files above.")
+    return 0
+
+
+async def _doctor() -> int:
+    from pathlib import Path
+
+    from sqlalchemy import select, text
+
+    from app.database.models.content import DailyDigest
+    from app.database.models.quiz import Quiz
+
+    settings = get_settings()
+    configure_logging(log_level=settings.log_level, log_format=settings.log_format)
+    m_h, m_m = compute_morning_run_time(
+        settings.morning_delivery_time, settings.morning_pipeline_lead_minutes
+    )
+    print("Current Affairs Brief — Diagnostics")
+    print(f"  Env / App:        {settings.app_env} / {settings.app_name}")
+    print(f"  Timezone:         {settings.timezone}")
+    print(
+        f"  Schedule:         digest trigger={m_h:02d}:{m_m:02d} "
+        f"(delivery={settings.morning_delivery_time}) | "
+        f"evening={settings.evening_delivery_time} | "
+        f"catch_up={settings.scheduler_catch_up_on_start}"
+    )
+    print(
+        f"  Secrets set:      OPENROUTER_API_KEY="
+        f"{'yes' if settings.openrouter_api_key else 'no'} | "
+        f"TELEGRAM_BOT_TOKEN={'yes' if settings.telegram_bot_token else 'no'} | "
+        f"TELEGRAM_ALLOWED_CHAT_ID="
+        f"{'yes' if settings.telegram_allowed_chat_id is not None else 'no'}"
+    )
+    print(f"  DB target:        {settings.redacted_database_target()}")
+
+    engine = create_engine_from_settings(settings)
+    session_factory = create_session_factory(engine)
+    try:
+        connected = await verify_database_connection(engine)
+        print(f"  DB connected:     {'yes' if connected else 'NO'}")
+        if not connected:
+            return 1
+
+        today_ist = datetime.now(settings.zoneinfo).date()
+        since_30 = today_ist - timedelta(days=29)
+        async with session_factory() as session:
+            rev_res = await session.execute(text("SELECT version_num FROM alembic_version"))
+            rev = rev_res.scalar_one_or_none()
+            print(f"  Alembic head:     {rev or 'unknown'}")
+
+            user = await TelegramUserRepository(session).get_active_user()
+            if user is None:
+                print("  Telegram user:    none registered")
+            else:
+                pinned = settings.telegram_allowed_chat_id == user.telegram_chat_id
+                print(
+                    f"  Telegram user:    registered (chat_id={user.telegram_chat_id}, "
+                    f"allowlist_match={pinned})"
+                )
+
+            dig = (
+                await session.execute(
+                    select(DailyDigest).order_by(DailyDigest.target_date.desc()).limit(1)
+                )
+            ).scalar_one_or_none()
+            print(
+                f"  Latest digest:    {dig.target_date.isoformat()} ({dig.status}, v{dig.version})"
+                if dig
+                else "  Latest digest:    none"
+            )
+
+            qz = (
+                await session.execute(select(Quiz).order_by(Quiz.target_date.desc()).limit(1))
+            ).scalar_one_or_none()
+            print(
+                f"  Latest quiz:      {qz.target_date.isoformat()} "
+                f"({qz.status}, {qz.question_count} questions)"
+                if qz
+                else "  Latest quiz:      none"
+            )
+
+            usage = await LLMUsageRepository(session).summarize_usage(since_date=since_30)
+            usd_30 = sum(float(r.estimated_cost_usd) for r in usage)
+            calls_30 = sum(r.total_calls for r in usage)
+            print(f"  LLM last 30d:     {calls_30} calls, est. ${usd_30:.6f} USD")
+
+        print("  Storage:")
+        for bucket in compute_storage_stats(settings.storage_dir, backups_dir=Path("./backups")):
+            print(
+                f"    {bucket.name:12s} {bucket.file_count:5d} files  "
+                f"{format_bytes(bucket.total_bytes):>10s}"
+            )
+        return 0
+    finally:
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.cli",
@@ -807,6 +965,9 @@ def main(argv: list[str] | None = None) -> int:
     usage_parser = subparsers.add_parser("llm-usage", help="Display LLM token and cost summary")
     usage_parser.add_argument(
         "--date", type=date.fromisoformat, default=None, help="Optional IST date filter"
+    )
+    usage_parser.add_argument(
+        "--days", type=int, default=None, help="Optional rolling lookback window in IST days"
     )
 
     notes_parser = subparsers.add_parser(
@@ -962,6 +1123,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     job_status_parser.add_argument("--limit", type=int, default=30, help="Max rows without --date")
 
+    cleanup_parser = subparsers.add_parser(
+        "cleanup-storage",
+        help="Inspect storage usage and prune old raw HTML snapshots (dry-run by default)",
+    )
+    cleanup_parser.add_argument(
+        "--raw-retention-days",
+        type=int,
+        default=30,
+        help="Delete storage/raw files older than N days (default: 30)",
+    )
+    cleanup_parser.add_argument(
+        "--apply", action="store_true", help="Actually delete candidate files (default is dry-run)"
+    )
+
+    subparsers.add_parser("doctor", help="Run secret-safe system health and readiness diagnostics")
+
     args = parser.parse_args(argv)
     if args.command == "check-db":
         return asyncio.run(_check_db())
@@ -987,7 +1164,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "list-topics":
         return asyncio.run(_list_topics(args.date))
     if args.command == "llm-usage":
-        return asyncio.run(_llm_usage(args.date))
+        return asyncio.run(_llm_usage(args.date, args.days))
     if args.command == "generate-notes":
         return asyncio.run(
             _run_generate_notes(
@@ -1041,6 +1218,10 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_run_evening_cycle(target_date=args.date, force=args.force))
     if args.command == "job-status":
         return asyncio.run(_job_status(target_date=args.date, limit=args.limit))
+    if args.command == "cleanup-storage":
+        return _cleanup_storage(retention_days=args.raw_retention_days, apply=args.apply)
+    if args.command == "doctor":
+        return asyncio.run(_doctor())
     return 1
 
 
