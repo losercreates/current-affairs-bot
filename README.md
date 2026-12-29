@@ -31,6 +31,12 @@ Personal daily current-affairs and background intelligence system built as a mod
    ```bash
    docker compose up -d postgres --wait
    ```
+
+### Configuration (`config/*.yaml` vs `.env`)
+- **`config/app.yaml`**: Version-controlled non-secret defaults (schedule times, quiz counts, verification flags, ingestion/LLM tuning).
+- **`config/models.yaml`**, **`config/categories.yaml`**, **`config/sources.yaml`**: Model routing, topic categories, and source config.
+- **`.env`**: Secrets and per-machine wiring only (`DATABASE_URL`, Postgres credentials, `OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_ID`, `APP_ENV`, `STORAGE_DIR`, `LOG_LEVEL`/`LOG_FORMAT`).
+- Precedence: `Settings(...)` kwargs → environment variables → `.env` → `config/app.yaml` → code defaults. Override file path with `APP_CONFIG_PATH` if needed.
 4. **Install dependencies & migrate**:
    ```bash
    uv sync

@@ -1,22 +1,181 @@
-"""Application configuration loaded from environment variables and `.env`."""
+"""Application configuration loaded from env/`.env` (secrets) and `config/app.yaml` (defaults)."""
 
 from __future__ import annotations
 
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import yaml
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 _TIME_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+_DEFAULT_APP_CONFIG_PATH = Path("./config/app.yaml")
+
+# Strict allow-list mapping `(section, key)` in `config/app.yaml` -> flat `Settings` attribute.
+_APP_YAML_FIELD_MAP: dict[tuple[str, str], str] = {
+    ("app", "name"): "app_name",
+    ("api", "host"): "api_host",
+    ("api", "port"): "api_port",
+    ("database", "pool_size"): "db_pool_size",
+    ("database", "max_overflow"): "db_max_overflow",
+    ("database", "echo"): "db_echo",
+    ("schedule", "timezone"): "timezone",
+    ("schedule", "morning_delivery_time"): "morning_delivery_time",
+    ("schedule", "evening_delivery_time"): "evening_delivery_time",
+    ("schedule", "enabled"): "scheduler_enabled",
+    ("schedule", "morning_pipeline_lead_minutes"): "morning_pipeline_lead_minutes",
+    ("schedule", "misfire_grace_seconds"): "scheduler_misfire_grace_seconds",
+    ("schedule", "stage_max_attempts"): "scheduler_stage_max_attempts",
+    ("schedule", "retry_backoff_seconds"): "scheduler_retry_backoff_seconds",
+    ("schedule", "catch_up_on_start"): "scheduler_catch_up_on_start",
+    ("ingestion", "sources_config_path"): "sources_config_path",
+    ("ingestion", "http_timeout_seconds"): "http_timeout_seconds",
+    ("ingestion", "http_max_response_bytes"): "http_max_response_bytes",
+    ("ingestion", "request_delay_seconds"): "ingest_request_delay_seconds",
+    ("ingestion", "default_lookback_days"): "ingest_default_lookback_days",
+    ("ingestion", "user_agent"): "ingest_user_agent",
+    ("llm", "openrouter_base_url"): "openrouter_base_url",
+    ("llm", "timeout_seconds"): "openrouter_timeout_seconds",
+    ("llm", "max_retries"): "openrouter_max_retries",
+    ("llm", "site_url"): "openrouter_site_url",
+    ("llm", "app_title"): "openrouter_app_title",
+    ("llm", "models_config_path"): "models_config_path",
+    ("llm", "taxonomy_config_path"): "taxonomy_config_path",
+    ("llm", "verify_notes_enabled"): "verify_notes_enabled",
+    ("llm", "verify_quiz_enabled"): "verify_quiz_enabled",
+    ("quiz", "target_count"): "quiz_target_count",
+    ("quiz", "min_questions"): "quiz_min_questions",
+}
+
+_ALLOWED_YAML_SECTIONS = frozenset(section for section, _ in _APP_YAML_FIELD_MAP)
+
+_FORBIDDEN_YAML_KEYS = frozenset(
+    {
+        "api_auth_token",
+        "app_env",
+        "app_config_path",
+        "database_url",
+        "openrouter_api_key",
+        "telegram_bot_token",
+        "telegram_allowed_chat_id",
+        "storage_dir",
+        "log_level",
+        "log_format",
+        "postgres_host_port",
+        "postgres_admin_user",
+        "postgres_admin_password",
+        "postgres_db",
+        "postgres_app_user",
+        "postgres_app_password",
+    }
+)
+
+
+def _is_forbidden_key(key: str) -> bool:
+    lowered = key.lower()
+    if lowered in _FORBIDDEN_YAML_KEYS:
+        return True
+    return any(tok in lowered for tok in ("password", "secret", "api_key", "bot_token"))
+
+
+def load_app_yaml(path: Path, *, required: bool) -> dict[str, Any]:
+    """Load and strictly validate non-secret settings from `config/app.yaml`."""
+    resolved = path.expanduser().resolve()
+    if not resolved.is_file():
+        if required:
+            raise FileNotFoundError(f"App config file not found: {resolved}")
+        return {}
+
+    raw = yaml.safe_load(resolved.read_text(encoding="utf-8"))
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"App config {resolved} must be a YAML mapping at the top level")
+
+    flattened: dict[str, Any] = {}
+    for section_key, section_val in raw.items():
+        section_name = str(section_key)
+        if _is_forbidden_key(section_name):
+            raise ValueError(
+                f"Secret or environment-only key {section_name!r} is not allowed in {resolved}"
+            )
+        if section_name not in _ALLOWED_YAML_SECTIONS:
+            raise ValueError(f"Unknown section {section_name!r} in {resolved}")
+        if section_val is None:
+            continue
+        if not isinstance(section_val, dict):
+            raise ValueError(f"Section {section_name!r} in {resolved} must be a mapping")
+
+        for item_key, item_val in section_val.items():
+            key_name = str(item_key)
+            if _is_forbidden_key(key_name):
+                raise ValueError(
+                    f"Secret or environment-only key '{section_name}.{key_name}' "
+                    f"is not allowed in {resolved}"
+                )
+            target_field = _APP_YAML_FIELD_MAP.get((section_name, key_name))
+            if target_field is None:
+                raise ValueError(f"Unknown config key '{section_name}.{key_name}' in {resolved}")
+            flattened[target_field] = item_val
+
+    return flattened
+
+
+class AppYamlSettingsSource(PydanticBaseSettingsSource):
+    """Pydantic settings source loading non-secret defaults from `config/app.yaml`."""
+
+    def __init__(
+        self,
+        settings_cls: type[BaseSettings],
+        *,
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+    ) -> None:
+        super().__init__(settings_cls)
+        self._init_settings = init_settings
+        self._env_settings = env_settings
+        self._dotenv_settings = dotenv_settings
+        self._data: dict[str, Any] | None = None
+
+    def _resolve_config_path(self) -> tuple[Path, bool]:
+        init_val = self._init_settings().get("app_config_path")
+        if init_val:
+            return Path(str(init_val)), True
+        env_val = self._env_settings().get("app_config_path")
+        if env_val:
+            return Path(str(env_val)), True
+        dotenv_val = self._dotenv_settings().get("app_config_path")
+        if dotenv_val:
+            return Path(str(dotenv_val)), True
+        return _DEFAULT_APP_CONFIG_PATH, False
+
+    def _load(self) -> dict[str, Any]:
+        if self._data is None:
+            path, is_explicit = self._resolve_config_path()
+            self._data = load_app_yaml(path, required=is_explicit)
+        return self._data
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        data = self._load()
+        return data.get(field_name), field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        return dict(self._load())
 
 
 class Settings(BaseSettings):
-    """Typed runtime settings for the modular monolith."""
+    """Typed runtime settings (env/`.env` override `config/app.yaml` defaults)."""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -25,6 +184,32 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        yaml_settings = AppYamlSettingsSource(
+            settings_cls,
+            init_settings=init_settings,
+            env_settings=env_settings,
+            dotenv_settings=dotenv_settings,
+        )
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            yaml_settings,
+            file_secret_settings,
+        )
+
+    # Config file path (env-overridable via APP_CONFIG_PATH)
+    app_config_path: Path = _DEFAULT_APP_CONFIG_PATH
 
     # Application
     app_env: Literal["development", "test", "production"] = "development"
@@ -50,7 +235,7 @@ class Settings(BaseSettings):
     scheduler_retry_backoff_seconds: float = Field(default=10.0, ge=0.0, le=120.0)
     scheduler_catch_up_on_start: bool = False
 
-    # External Integrations (used in later phases)
+    # External Integration Secrets
     openrouter_api_key: SecretStr | None = None
     telegram_bot_token: SecretStr | None = None
     telegram_allowed_chat_id: int | None = None
@@ -111,6 +296,7 @@ class Settings(BaseSettings):
         return value
 
     @field_validator(
+        "app_config_path",
         "storage_dir",
         "sources_config_path",
         "models_config_path",

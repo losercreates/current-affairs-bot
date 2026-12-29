@@ -832,6 +832,7 @@ async def _doctor() -> int:
     )
     print("Current Affairs Brief — Diagnostics")
     print(f"  Env / App:        {settings.app_env} / {settings.app_name}")
+    print(f"  Config file:      {settings.app_config_path}")
     print(f"  Timezone:         {settings.timezone}")
     print(
         f"  Schedule:         digest trigger={m_h:02d}:{m_m:02d} "
