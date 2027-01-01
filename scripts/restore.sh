@@ -58,6 +58,7 @@ fi
 
 ADMIN_USER="${POSTGRES_ADMIN_USER:-postgres}"
 DB_NAME="${POSTGRES_DB:-current_affairs_brief}"
+COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 
 if [[ "$AUTO_YES" != true ]]; then
   echo "WARNING: This will replace objects in database '${DB_NAME}' from '${DB_DUMP}'."
@@ -69,7 +70,7 @@ if [[ "$AUTO_YES" != true ]]; then
 fi
 
 echo "Restoring PostgreSQL database '${DB_NAME}' from ${DB_DUMP}..."
-docker compose exec -T postgres pg_restore \
+docker compose -f "$COMPOSE_FILE" exec -T postgres pg_restore \
   -U "$ADMIN_USER" \
   -d "$DB_NAME" \
   --clean \

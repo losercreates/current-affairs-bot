@@ -676,7 +676,7 @@ class DailyPipelineService:
                 return EveningCycleResult(target_date=resolved_date, status="locked")
 
             outcome = await self._deliver_evening(target_date=resolved_date, force=force)
-            if outcome.status in ("sent", "skipped_duplicate"):
+            if outcome.status in ("sent", "skipped_duplicate", "skipped_already_completed"):
                 return EveningCycleResult(
                     target_date=resolved_date,
                     status=outcome.status,

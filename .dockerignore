@@ -1,0 +1,32 @@
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# VCS & editor/dev artifacts
+.git/
+.github/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Tests & docs (not needed in runtime image; keep README.md for hatchling build metadata)
+tests/
+docs/
+
+# Local data, backups & generated files
+backups/
+pgdata/
+storage/raw/*
+storage/normalized/*
+storage/documents/*
+storage/logs/*
+*.log
+*.pdf
+*.dump
+*.tar.gz

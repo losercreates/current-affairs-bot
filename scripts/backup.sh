@@ -40,6 +40,7 @@ fi
 
 ADMIN_USER="${POSTGRES_ADMIN_USER:-postgres}"
 DB_NAME="${POSTGRES_DB:-current_affairs_brief}"
+COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 
 mkdir -p "$OUTPUT_DIR"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -47,7 +48,7 @@ DB_DUMP="${OUTPUT_DIR}/db-${STAMP}.dump"
 STORAGE_TAR="${OUTPUT_DIR}/storage-${STAMP}.tar.gz"
 
 echo "Creating PostgreSQL dump: ${DB_DUMP}"
-docker compose exec -T postgres pg_dump \
+docker compose -f "$COMPOSE_FILE" exec -T postgres pg_dump \
   -U "$ADMIN_USER" \
   -d "$DB_NAME" \
   --format=custom \

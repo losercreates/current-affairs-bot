@@ -16,7 +16,11 @@ from app.database.models.operations import JobStage, JobStatus
 from app.database.repositories.delivery_repo import DeliveryRepository
 from app.database.repositories.documents_repo import DailyDigestRepository
 from app.database.repositories.processing_repo import TopicRepository
-from app.database.repositories.quiz_repo import QuizRepository, TelegramUserRepository
+from app.database.repositories.quiz_repo import (
+    QuizAttemptRepository,
+    QuizRepository,
+    TelegramUserRepository,
+)
 from app.database.repositories.system_repo import ProcessingJobRepository
 from app.documents.storage import DocumentStorage
 from app.logging import get_logger, redact_string
@@ -45,7 +49,7 @@ class DeliveryOutcome:
 
     delivery_type: str
     target_date: date
-    status: str  # sent | skipped_duplicate | skipped_no_user | skipped_missing_artifact | failed
+    status: str  # sent | skipped_duplicate | skipped_already_completed | skipped_no_user | ...
     telegram_message_id: int | None = None
     error_message: str | None = None
 
@@ -270,6 +274,27 @@ class TelegramDeliveryService:
                     status="skipped_missing_artifact",
                     error_message=msg,
                 )
+
+            if not force:
+                attempt_repo = QuizAttemptRepository(session)
+                in_progress = await attempt_repo.get_in_progress(quiz.id, user.id)
+                completed = await attempt_repo.get_latest_for_user(
+                    user.id, target_date=target_date, completed_only=True
+                )
+                if in_progress is None and completed is not None:
+                    logger.info(
+                        "evening_quiz_skipped_already_completed",
+                        target_date=target_date.isoformat(),
+                    )
+                    await self._mark_job(
+                        session, target_date, JobStage.DELIVER_EVENING, JobStatus.SKIPPED
+                    )
+                    await session.commit()
+                    return DeliveryOutcome(
+                        delivery_type="evening_quiz",
+                        target_date=target_date,
+                        status="skipped_already_completed",
+                    )
 
             svc = QuizSessionService(session)
             await self._mark_job(session, target_date, JobStage.DELIVER_EVENING, JobStatus.RUNNING)

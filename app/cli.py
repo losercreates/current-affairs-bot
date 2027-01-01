@@ -684,7 +684,9 @@ async def _send_evening(*, target_date: date, force: bool) -> int:
             )
             outcome = await svc.send_evening_quiz(target_date=target_date, force=force)
         print(outcome)
-        return 0 if outcome.status in ("sent", "skipped_duplicate") else 1
+        return (
+            0 if outcome.status in ("sent", "skipped_duplicate", "skipped_already_completed") else 1
+        )
     finally:
         await engine.dispose()
 
@@ -753,7 +755,9 @@ async def _run_evening_cycle(*, target_date: date | None, force: bool) -> int:
         svc = DailyPipelineService(settings=settings, session_factory=session_factory)
         result = await svc.run_evening_cycle(target_date=target_date, force=force)
         print(result.model_dump_json(indent=2))
-        return 0 if result.status in ("sent", "skipped_duplicate") else 1
+        return (
+            0 if result.status in ("sent", "skipped_duplicate", "skipped_already_completed") else 1
+        )
     finally:
         await engine.dispose()
 

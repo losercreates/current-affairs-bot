@@ -2,7 +2,7 @@
 
 Personal daily current-affairs and background intelligence system built as a modular Python 3.12+ monolith with FastAPI, SQLAlchemy 2.x, Alembic, PostgreSQL 16, OpenRouter, WeasyPrint, `python-telegram-bot`, and APScheduler.
 
-> **Status:** Local application complete (**Phases 0–7**). Next: **Phase 8 (VPS Deployment)**.
+> **Status:** Complete (**Phases 0–8** — local app + production Docker Compose VPS deployment package ready).
 
 ## How the Daily Cycle Works (`Asia/Kolkata`)
 
@@ -85,6 +85,10 @@ Personal daily current-affairs and background intelligence system built as a mod
 # Restore database (and optionally storage archive)
 ./scripts/restore.sh backups/db-<timestamp>.dump --storage-tar backups/storage-<timestamp>.tar.gz
 ```
+
+## VPS Deployment (24×7 Docker Compose)
+
+See **[docs/VPS_DEPLOYMENT.md](docs/VPS_DEPLOYMENT.md)** for the full production runbook using `Dockerfile`, `docker-compose.prod.yml` (non-root `uid 10001`, read-only rootfs, zero exposed inbound ports, log rotation), and `.env.production.example`.
 
 ## Linting & Tests
 

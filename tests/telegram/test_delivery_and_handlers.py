@@ -173,6 +173,57 @@ async def test_today_strict_missing_and_unauthorized_blocked(tmp_path: Path) -> 
     assert ok_msg.reply_text.await_args.args[0] == "No digest found for 2026-12-21."
 
 
+async def test_evening_quiz_skips_silently_when_already_completed(tmp_path: Path) -> None:
+    fake_bot = AsyncMock()
+    session = AsyncMock()
+    svc = TelegramDeliveryService(
+        bot=fake_bot,
+        session_factory=_fake_factory(session),  # type: ignore[arg-type]
+        storage=DocumentStorage(tmp_path / "storage"),
+    )
+    user = TelegramUser(id=5, telegram_user_id=777, telegram_chat_id=777, is_active=True)
+    delivery = Delivery(
+        id=2,
+        delivery_type="evening_quiz",
+        target_date=date(2026, 12, 21),
+        telegram_chat_id=777,
+        status="pending",
+        attempts=0,
+    )
+    quiz = Quiz(
+        id=9,
+        target_date=date(2026, 12, 21),
+        title="Quiz",
+        status="ready",
+        question_count=1,
+    )
+    completed_attempt = SimpleNamespace(id=1, status="completed")
+
+    with (
+        patch("app.telegram.delivery.TelegramUserRepository") as mock_urepo,
+        patch("app.telegram.delivery.DeliveryRepository") as mock_drepo,
+        patch("app.telegram.delivery.QuizRepository") as mock_qrepo,
+        patch("app.telegram.delivery.QuizAttemptRepository") as mock_arepo,
+        patch("app.telegram.delivery.ProcessingJobRepository") as mock_jrepo,
+    ):
+        mock_urepo.return_value.get_active_user = AsyncMock(return_value=user)
+        mock_urepo.return_value.get_active_by_chat_id = AsyncMock(return_value=user)
+        mock_drepo.return_value.get_or_create_scheduled = AsyncMock(return_value=(delivery, True))
+        mock_qrepo.return_value.get_by_date = AsyncMock(return_value=quiz)
+        mock_arepo.return_value.get_in_progress = AsyncMock(return_value=None)
+        mock_arepo.return_value.get_latest_for_user = AsyncMock(return_value=completed_attempt)
+        mock_jrepo.return_value.get_or_create_stage = AsyncMock(
+            return_value=(SimpleNamespace(), True)
+        )
+        mock_jrepo.return_value.mark_status = AsyncMock()
+
+        res = await svc.send_evening_quiz(target_date=date(2026, 12, 21))
+
+    assert res.status == "skipped_already_completed"
+    fake_bot.send_message.assert_not_awaited()
+    mock_jrepo.return_value.mark_status.assert_awaited_once()
+
+
 @pytest.mark.integration
 async def test_live_postgresql_telegram_bot_end_to_end_flow() -> None:
     db_url = os.getenv("TEST_DATABASE_URL") or os.getenv("DATABASE_URL")
